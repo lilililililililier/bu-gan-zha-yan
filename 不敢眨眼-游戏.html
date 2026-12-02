@@ -992,6 +992,7 @@ const Input = {
     });
     // 点击可交互物 = 按一次 E（有些玩家习惯用鼠标点）
     canvas.addEventListener('click', e=>{
+      if(State.mode === 'INTRO'){ State.introSkip = true; return; }
       if(State.mode !== 'PLAY') return;
       const r = canvas.getBoundingClientRect();
       const wx = (e.clientX - r.left)*(W/r.width) + State.camX;
@@ -1011,6 +1012,7 @@ const State = {
   prevMode:'MENU',
   introTimer:0, introPhase:0,
   transTimer:0, transPhase:0, transTarget:0,   // 关卡过渡文字
+  introSkip:false,                             // 开场独白可按键/点击跳过
   shake:0, shakeX:0, shakeY:0,
   toastTimer:0,
   faceFlash:0,    // 突脸闪现剩余时间（毫秒）
@@ -3077,6 +3079,7 @@ const INTRO_LINES = [
 ];
 
 function updateIntro(dt){
+  if(State.introSkip) State.introTimer = 999999;   // 跳过：让当前行立即结束
   State.introTimer += dt;
   const st = INTRO_LINES[State.introPhase];
   if(!st){
@@ -6361,7 +6364,7 @@ function startGame(){
   Timer.regionStart = Timer.started;
   Timer.regionTimes = [];
   loadRegion(1);
-  State.mode='INTRO'; State.introPhase=0; State.introTimer=0;
+  State.mode='INTRO'; State.introPhase=0; State.introTimer=0; State.introSkip=false;
   hideAll(); updateHUD();
   Audio.init();
   Audio.setRegionTheme(1);
@@ -6653,6 +6656,8 @@ window.addEventListener('keydown', e=>{
     if(k==='escape' || k==='e' || e.key===' '){ $('read-panel').classList.remove('show'); State.mode=State.prevMode; }
   } else if(State.mode==='TRANS'){
     if(k==='e' || k===' ' || k==='enter' || k==='escape'){ State.transTimer = 999999; }
+  } else if(State.mode==='INTRO'){
+    if(k==='e' || k===' ' || k==='enter' || k==='escape'){ State.introSkip = true; }
   }
 });
 
