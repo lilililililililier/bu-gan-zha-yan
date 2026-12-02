@@ -6565,7 +6565,7 @@ function pressSafeSign(){
 let last=performance.now();
 function loop(now){
   const dt=Math.min(50, now-last); last=now;
-  if(State.mode==='PLAY' || State.mode==='INTRO'){
+  if(State.mode==='PLAY' || State.mode==='INTRO' || State.mode==='TRANS'){
     update(dt);
   }
   render();
