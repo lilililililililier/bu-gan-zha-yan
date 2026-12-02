@@ -1002,7 +1002,8 @@ const State = {
   transTimer:0, transPhase:0, transTarget:0,   // 关卡过渡文字
   shake:0, shakeX:0, shakeY:0,
   toastTimer:0,
-  faceFlash:0,    // 106 抓住你时的突脸闪现剩余时间（毫秒）
+  faceFlash:0,    // 突脸闪现剩余时间（毫秒）
+  faceKind:'s106',// 突脸是哪张脸：'s106' | 's096'
   // 跨区域的世界状态：区域四把腐蚀液导流成功后，区域五的抑制装置才可用
   corrosionDiverted:false,
 };
@@ -2753,6 +2754,8 @@ function enrage096(){
   Audio.shriek();
   Audio.cryCut(true);
   State.shake = 14;
+  State.faceKind = 's096';
+  State.faceFlash = 750;     // 突脸闪现：那张哭喊的脸贴到你面前
   toast('它看到你在看它了 —— 跑！', 2400);
 }
 
@@ -2974,6 +2977,7 @@ function startGrab106(){  S106.state = 'dragging';
   Audio.slurp();
   Audio.shriek();
   State.shake = 24;
+  State.faceKind = 's106';
   State.faceFlash = 750;     // 突脸闪现：它那张脸占满整个屏幕
   toast('它抓住了你 —— 连按 E 挣脱！', 2400);
 }
@@ -5278,12 +5282,13 @@ function drawFaceFlash(){
     const cy = H/2 + Math.cos(t*0.17)*10;
     const s = 1.35 + (1-k)*0.5;                  // 先近后稍退
     // 红/青两层错位的脸（廉价色差）
-    draw106FaceShape(cx-8, cy, s, '#ff4028', 0.30);
-    draw106FaceShape(cx+8, cy, s, '#30d2ff', 0.30);
-    draw106FaceShape(cx, cy, s, '#e2e6d6', 0.92);
+    const faceFn = State.faceKind === 's096' ? draw096FaceShape : draw106FaceShape;
+    faceFn(cx-8, cy, s, '#ff4028', 0.30);
+    faceFn(cx+8, cy, s, '#30d2ff', 0.30);
+    faceFn(cx, cy, s, '#e2e6d6', 0.92);
 
-    // 脸上往下淌的黑液
-    ctx.fillStyle='rgba(4,8,4,0.85)';
+    // 脸上往下淌的黑液 / 泪痕
+    ctx.fillStyle = State.faceKind === 's096' ? 'rgba(16,14,16,0.8)' : 'rgba(4,8,4,0.85)';
     for(let i=0;i<5;i++){
       const x = cx - 190*s + i*95*s + Math.sin(t*0.05+i)*6;
       const y0 = cy - 170*s;
@@ -5352,6 +5357,62 @@ function draw106FaceShape(cx, cy, s, col, a){
     ctx.moveTo(x-3, 97); ctx.lineTo(x, 97 - h); ctx.lineTo(x+3, 97);
     ctx.closePath(); ctx.fill();
   }
+  ctx.restore();
+}
+
+// 096 那张脸：惨白、眼窝深陷、嘴张到脱臼、满脸黑色的泪痕
+function draw096FaceShape(cx, cy, s, col, a){
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(s, s);
+  ctx.globalAlpha = a;
+  ctx.fillStyle = col;
+  // 脸型：窄长的惨白脸
+  ctx.beginPath();
+  ctx.moveTo(0, -160);
+  ctx.bezierCurveTo(58, -150, 74, -80, 68, 0);
+  ctx.bezierCurveTo(62, 70, 40, 130, 0, 156);
+  ctx.bezierCurveTo(-40, 130, -62, 70, -68, 0);
+  ctx.bezierCurveTo(-74, -80, -58, -150, 0, -160);
+  ctx.closePath(); ctx.fill();
+  // 两只凹陷的大眼：黑洞 + 极小的高光
+  ctx.fillStyle = '#0a0a0c';
+  ctx.beginPath(); ctx.ellipse(-30, -42, 26, 32, -0.12, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(30, -42, 26, 32, 0.12, 0, TAU); ctx.fill();
+  ctx.fillStyle = 'rgba(240,240,235,0.9)';
+  ctx.beginPath(); ctx.arc(-30, -48, 4, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.arc(30, -48, 4, 0, TAU); ctx.fill();
+  // 细长的鼻子
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.beginPath();
+  ctx.moveTo(-4, 4); ctx.lineTo(0, 40); ctx.lineTo(4, 4);
+  ctx.closePath(); ctx.fill();
+  // 脱臼的巨嘴：几乎占满下半张脸
+  ctx.fillStyle = '#050507';
+  ctx.beginPath();
+  ctx.moveTo(-56, 66);
+  ctx.quadraticCurveTo(0, 150, 56, 66);
+  ctx.quadraticCurveTo(0, 86, -56, 66);
+  ctx.closePath(); ctx.fill();
+  // 嘴里的细牙
+  ctx.fillStyle = 'rgba(210,205,185,0.8)';
+  for(let i=0;i<10;i++){
+    const x = -48 + i*10.5;
+    const h = 12 + Math.sin(i*1.9)*5;
+    ctx.beginPath();
+    ctx.moveTo(x-2, 68); ctx.lineTo(x, 68 - h); ctx.lineTo(x+2, 68);
+    ctx.closePath(); ctx.fill();
+  }
+  // 从眼睛挂下来的黑色泪痕
+  ctx.fillStyle = 'rgba(16,14,16,0.7)';
+  ctx.fillRect(-33, -22, 5, 64);
+  ctx.fillRect(28, -22, 5, 64);
+  ctx.fillRect(-20, -14, 3.5, 48);
+  ctx.fillRect(17, -14, 3.5, 48);
+  // 颧骨阴影
+  ctx.fillStyle = 'rgba(0,0,0,0.14)';
+  ctx.beginPath(); ctx.ellipse(-46, 16, 20, 26, 0.3, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(46, 16, 20, 26, -0.3, 0, TAU); ctx.fill();
   ctx.restore();
 }
 
