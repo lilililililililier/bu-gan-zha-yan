@@ -170,6 +170,13 @@
         <button class="menu-btn diff-btn" data-diff="hard" type="button">困 难</button>
       </div>
       <div class="note" id="diff-label">当前难度：普通</div>
+      <div class="setting-row" style="margin:8px 0 12px;">
+        <label>理智消耗速度</label>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <input type="range" id="san-speed" min="50" max="200" value="100">
+          <span id="san-speed-val" class="typing" style="min-width:44px;">1.0×</span>
+        </div>
+      </div>
       <div class="name-row">
         <input id="player-name" maxlength="12" placeholder="输入你的名字（留空则记为「无名」）">
       </div>
@@ -188,7 +195,6 @@
       <div class="setting-row"><label>主音量</label><input type="range" id="vol-master" min="0" max="100" value="70"></div>
       <div class="setting-row"><label>音效音量</label><input type="range" id="vol-sfx" min="0" max="100" value="80"></div>
       <div class="setting-row"><label>亮度</label><input type="range" id="brightness" min="40" max="120" value="100"></div>
-      <div class="setting-row"><label>理智消耗速度</label><input type="range" id="san-speed" min="50" max="200" value="100"></div>
       <div class="setting-row"><label>每关刷新理智</label>
         <select id="san-refresh">
           <option value="full">回满</option>
@@ -277,7 +283,7 @@
   <div id="rank" class="overlay">
     <div class="panel">
       <h2 style="letter-spacing:.3em;margin-bottom:4px;">通 关 排 行 榜</h2>
-      <div class="dim" style="font-size:12px;margin-bottom:6px;">按总用时升序 · 仅保存在这台设备上</div>
+      <div class="dim" style="font-size:12px;margin-bottom:6px;">按总用时升序 · 经 GitHub 同步的全球排行</div>
       <div class="rank-list" id="rank-list">暂无通关记录 —— 去打通一遍吧</div>
       <button class="menu-btn" id="btn-rank-back">返 回</button>
     </div>
@@ -1041,7 +1047,9 @@ function rankRowHTML(r, i, hl){
   return d;
 }
 
-// 记录一次通关：补上第六关用时，写入本地排行（总用时升序，只留前 20）
+// 记录一次通关：补上第六关用时；本机留底 + 异步写远程
+let lastRunInfo = null;
+
 function recordRun(endingKind){
   Timer.regionTimes[5] = Math.max(0, performance.now() - Timer.regionStart);
   const total = Math.max(0, performance.now() - Timer.started);
@@ -1053,27 +1061,32 @@ function recordRun(endingKind){
     ending: endingKind,
     date: Date.now(),
   };
-  const list = loadRankList();
-  list.push(rec);
-  list.sort((a, b) => a.time - b.time);
-  const rank = list.indexOf(rec) + 1;
-  saveRankList(list.slice(0, 20));
-  return { rec, total, rank };
+  const local = loadRankList();
+  local.push(rec);
+  local.sort((a, b) => a.time - b.time);
+  saveRankList(local.slice(0, 50));
+  lastRunInfo = { rec, total };
+  uploadRank(rec);                 // 配了 token 才真正写远程（异步）
+  return lastRunInfo;
 }
 
-// 主菜单的排行榜面板
+// 主菜单的排行榜面板：先出本机，再异步换成全球
 function openRankPanel(){
-  const list = loadRankList();
   const el = $('rank-list');
-  el.innerHTML = '';
-  if(!list.length){ el.textContent = '暂无通关记录 —— 去打通一遍吧'; }
-  else list.slice(0, 10).forEach((r, i) => el.appendChild(rankRowHTML(r, i, false)));
+  const render = () => {
+    const list = displayRankList();
+    el.innerHTML = '';
+    if(!list.length){ el.textContent = '暂无通关记录 —— 去打通一遍吧'; }
+    else list.slice(0, 10).forEach((r, i) => el.appendChild(rankRowHTML(r, i, false)));
+  };
+  render();
+  el.innerHTML = '<div class="dim" style="font-size:12px;margin-bottom:6px;">正在同步全球排行…</div>' + el.innerHTML;
+  syncRemoteRank(render);
   show('rank');
 }
 
 // 结局面板：总用时、每关用时、本次排名
 function renderEndingTime(run){
-  $('ending-total').textContent = '总用时：' + fmtTime(run.total) + '　本机排名：第 ' + run.rank + ' 名';
   const lv = $('ending-levels');
   lv.innerHTML = '';
   Timer.regionTimes.forEach((ms, i) => {
@@ -1081,18 +1094,102 @@ function renderEndingTime(run){
     d.textContent = '区域' + (REGION_CN[i] || (i + 1)) + '　' + fmtTime(ms);
     lv.appendChild(d);
   });
-  const list = loadRankList();
+  refreshEndingRank(run);
+}
+
+// 刷新结局页的排名区（远程同步完成后也会再调一次）
+function refreshEndingRank(run){
+  if(!run || !run.rec) return;
+  const list = displayRankList();
+  const isMe = r => r.time === run.rec.time && r.date === run.rec.date;
+  const idx = list.findIndex(isMe);
+  const rank = idx >= 0 ? (idx + 1) : '—';
+  $('ending-total').textContent = '总用时：' + fmtTime(run.total) +
+    '　' + (remoteRank !== null ? '全球' : '本机') + '排名：第 ' + rank + ' 名';
   const er = $('ending-rank');
   er.innerHTML = '';
   let shown = false;
   list.slice(0, 5).forEach((r, i) => {
-    const hl = (r.time === run.rec.time && r.date === run.rec.date);
-    if(hl) shown = true;
-    er.appendChild(rankRowHTML(r, i, hl));
+    if(isMe(r)) shown = true;
+    er.appendChild(rankRowHTML(r, i, isMe(r)));
   });
   if(!shown){
-    er.appendChild(rankRowHTML(run.rec, run.rank - 1, true));
+    er.appendChild(rankRowHTML(run.rec, idx >= 0 ? idx : 0, true));
   }
+}
+
+/* ---- 全球排行后端：仓库里的 rank.json（读走 raw 公开链接，写走 Contents API） ---- */
+const RANK_RAW = 'https://raw.githubusercontent.com/lilililililililier/bu-gan-zha-yan/main/rank.json';
+const RANK_API = 'https://api.github.com/repos/lilililililililier/bu-gan-zha-yan/contents/rank.json';
+// fine-grained token：只授给 bu-gan-zha-yan 这一个仓库、Contents 读写权限。
+// 保持占位符 = 纯本机排行；填上真 token 后，写端也走远程（读取始终公开，无需 token）。
+const RANK_TOKEN = 'PASTE_TOKEN_HERE';
+
+let remoteRank = null;   // 已拉到的远程排行（null = 还没拉到/拉取失败）
+
+function hasRankToken(){ return !!RANK_TOKEN && RANK_TOKEN.indexOf('PASTE') !== 0; }
+
+function b64Encode(str){
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  bytes.forEach(b => { bin += String.fromCharCode(b); });
+  return btoa(bin);
+}
+function b64Decode(b64){
+  const bin = atob(b64);
+  const bytes = Uint8Array.from(bin, c => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+// 展示用排行：远程优先；远程还没拉到或为空时回退本机
+function displayRankList(){
+  const local = loadRankList();
+  if(remoteRank === null) return local;
+  if(remoteRank.length === 0) return local;
+  return remoteRank;
+}
+
+function syncRemoteRank(cb){
+  fetch(RANK_RAW + '?t=' + Date.now(), { cache: 'no-store' })
+    .then(r => { if(!r.ok) throw new Error('http'); return r.json(); })
+    .then(list => {
+      remoteRank = Array.isArray(list) ? list : [];
+      if(cb) cb();
+    })
+    .catch(() => { if(cb) cb(); });
+}
+
+async function uploadRank(rec){
+  if(!hasRankToken()) return;
+  const headers = {
+    'Accept': 'application/vnd.github+json',
+    'Authorization': 'Bearer ' + RANK_TOKEN,
+    'Content-Type': 'application/json',
+  };
+  // 返回 'ok' 成功 / 'retry' 409 冲突（别人抢先写了，重拿 sha 再来一次）/ 'fail'
+  const tryPut = async () => {
+    const meta = await fetch(RANK_API + '?t=' + Date.now()).then(r => r.json());
+    if(!meta || !meta.sha) return 'fail';
+    let list;
+    try { list = JSON.parse(b64Decode(meta.content.replace(/\s/g, ''))); }
+    catch(e){ list = []; }
+    if(!Array.isArray(list)) list = [];
+    list.push(rec);
+    list.sort((a, b) => a.time - b.time);
+    list = list.slice(0, 50);
+    const res = await fetch(RANK_API, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ message: '更新通关排行榜', content: b64Encode(JSON.stringify(list)), sha: meta.sha }),
+    });
+    if(res.ok){ remoteRank = list; return 'ok'; }
+    return res.status === 409 ? 'retry' : 'fail';
+  };
+  try {
+    let r = await tryPut();
+    if(r === 'retry') await tryPut();
+  } catch(e){ /* 网络失败静默：本机榜还在 */ }
+  if(State.mode === 'END' && lastRunInfo) refreshEndingRank(lastRunInfo);
 }
 
 /* ============================ 拼贴纹理 ============================ */
@@ -6242,6 +6339,7 @@ function applySettings(){
   canvas.style.filter = `brightness(${b})`;
   Difficulty.sanitySpeed = $('san-speed').value / 100;
   Difficulty.sanityRefresh = $('san-refresh').value;
+  if($('san-speed-val')) $('san-speed-val').textContent = Difficulty.sanitySpeed.toFixed(1) + '×';
 }
 $('vol-master').oninput=applySettings;
 $('vol-sfx').oninput=applySettings;
@@ -6277,6 +6375,7 @@ window.addEventListener('keydown', e=>{
 
 // 启动
 applySettings();
+syncRemoteRank();          // 预热：把全球排行拉到缓存里
 requestAnimationFrame(loop);
 </script>
 
