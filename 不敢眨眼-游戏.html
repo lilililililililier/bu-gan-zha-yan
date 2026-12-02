@@ -69,6 +69,16 @@
   #diff-label{ margin:0 0 10px; }
   #san-refresh{ background:#1a140e; color:var(--ink); border:1px solid rgba(138,106,58,.6); padding:6px 10px; font-family:inherit; letter-spacing:.1em; cursor:pointer; }
   #san-refresh option{ background:#1a140e; }
+  .name-row{ display:flex; gap:8px; margin:10px 0 4px; }
+  #player-name{ flex:1; background:#1a140e; color:var(--ink); border:1px solid rgba(138,106,58,.6); padding:10px 12px; font-family:inherit; letter-spacing:.15em; }
+  #player-name::placeholder{ color:#6a655c; }
+  .rank-list{ width:100%; max-height:38vh; overflow-y:auto; margin:14px 0 8px; text-align:left; font-size:13.5px; }
+  .rank-row{ display:flex; gap:10px; padding:7px 4px; border-bottom:1px solid rgba(255,255,255,.06); align-items:baseline; }
+  .rank-row .rk{ color:var(--glow); font-family:ui-monospace,Consolas,monospace; min-width:26px; }
+  .rank-row .rn{ flex:1; color:#e8e2d0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .rank-row .rt{ color:var(--paper); font-family:ui-monospace,Consolas,monospace; }
+  .rank-row .rd{ color:#8f897e; font-size:11px; white-space:nowrap; }
+  .time-list{ text-align:left; font-size:13px; line-height:2; color:var(--paper); margin:8px 0 4px; }
 
   .note{ margin-top:18px; font-size:12px; color:var(--paper); opacity:.6; letter-spacing:.1em; line-height:1.8; }
 
@@ -160,7 +170,11 @@
         <button class="menu-btn diff-btn" data-diff="hard" type="button">困 难</button>
       </div>
       <div class="note" id="diff-label">当前难度：普通</div>
+      <div class="name-row">
+        <input id="player-name" maxlength="12" placeholder="输入你的名字（留空则记为「无名」）">
+      </div>
       <button class="menu-btn" id="btn-start">开 始 游 戏</button>
+      <button class="menu-btn" id="btn-rank">通 关 排 行 榜</button>
       <button class="menu-btn" id="btn-howto">操 作 说 明</button>
       <button class="menu-btn" id="btn-settings">设 置</button>
       <div class="note">16+ 心理恐怖 · 无血腥画面<br>建议佩戴耳机，关闭灯光体验</div>
@@ -232,6 +246,7 @@
       <div style="font-size:14px;line-height:2;letter-spacing:.1em;color:var(--paper);">
         <div id="clear-body"></div>
         <div style="margin-top:10px;">文件碎片：<span class="typing" id="clear-frag">0 / 12</span></div>
+        <div style="margin-top:4px;">本关用时：<span class="typing" id="clear-time">—</span></div>
       </div>
       <button class="menu-btn" id="btn-clear-next">进 入 区 域 二</button>
       <button class="menu-btn" id="btn-clear-menu">返 回 主 菜 单</button>
@@ -247,8 +262,24 @@
       <div style="margin-top:16px;font-size:13px;letter-spacing:.12em;color:var(--paper);text-align:left;">
         文件碎片：<span class="typing" id="ending-frag">0 / 12</span>
       </div>
+      <div id="ending-time-box" style="margin-top:14px;font-size:13px;letter-spacing:.08em;color:var(--paper);text-align:left;">
+        <div id="ending-total"></div>
+        <div class="time-list" id="ending-levels"></div>
+        <div style="margin-top:8px;color:var(--glow);">本次排行</div>
+        <div class="rank-list" id="ending-rank"></div>
+      </div>
       <button class="menu-btn" id="btn-ending-again">再 走 一 次</button>
       <button class="menu-btn" id="btn-ending-menu">返 回 主 菜 单</button>
+    </div>
+  </div>
+
+  <!-- 通关排行榜（本机记录） -->
+  <div id="rank" class="overlay">
+    <div class="panel">
+      <h2 style="letter-spacing:.3em;margin-bottom:4px;">通 关 排 行 榜</h2>
+      <div class="dim" style="font-size:12px;margin-bottom:6px;">按总用时升序 · 仅保存在这台设备上</div>
+      <div class="rank-list" id="rank-list">暂无通关记录 —— 去打通一遍吧</div>
+      <button class="menu-btn" id="btn-rank-back">返 回</button>
     </div>
   </div>
 
@@ -964,6 +995,105 @@ const Difficulty = {
   sanitySpeed: 1.0,          // 理智被动消耗倍率（0.5 ~ 2.0）
   sanityRefresh: 'partial',  // 'full' 回满 | 'partial' 部分 +22 | 'none' 不回复
 };
+
+/* ============================ 计时与本地排行 ============================ */
+const Timer = {
+  started: 0,        // 本局开始时间戳（performance.now）
+  regionStart: 0,    // 当前区域开始时间戳
+  regionTimes: [],   // 每关用时（毫秒），下标 = 区域号 - 1
+};
+
+const RANK_KEY = 'bgzy_rank';
+const NAME_KEY = 'bgzy_name';
+const ENDING_LABEL = { normal:'失忆的出口', true:'收容协议', hidden:'这里很安全' };
+
+function fmtTime(ms){
+  const s = Math.max(0, ms) / 1000;
+  if(s < 60) return s.toFixed(1) + ' 秒';
+  const m = Math.floor(s / 60);
+  return m + ' 分 ' + Math.round(s - m*60) + ' 秒';
+}
+
+function loadRankList(){
+  try { return JSON.parse(localStorage.getItem(RANK_KEY) || '[]'); } catch(e){ return []; }
+}
+function saveRankList(list){
+  try { localStorage.setItem(RANK_KEY, JSON.stringify(list)); } catch(e){}
+}
+
+function currentName(){
+  const n = (($('player-name') && $('player-name').value) || '').trim();
+  return n || '无名';
+}
+
+// 一行排行的 DOM（用 textContent 构建，名字里的特殊字符不会注入 HTML）
+function rankRowHTML(r, i, hl){
+  const d = document.createElement('div');
+  d.className = 'rank-row';
+  if(hl) d.style.background = 'rgba(224,90,74,.10)';
+  const no = document.createElement('span'); no.className = 'rk'; no.textContent = String(i + 1);
+  const nm = document.createElement('span'); nm.className = 'rn'; nm.textContent = r.name;
+  const rt = document.createElement('span'); rt.className = 'rt'; rt.textContent = fmtTime(r.time);
+  const rd = document.createElement('span'); rd.className = 'rd';
+  rd.textContent = (r.diff === 'easy' ? '简单' : r.diff === 'hard' ? '困难' : '普通') +
+                   (ENDING_LABEL[r.ending] ? ' · ' + ENDING_LABEL[r.ending] : '');
+  d.appendChild(no); d.appendChild(nm); d.appendChild(rt); d.appendChild(rd);
+  return d;
+}
+
+// 记录一次通关：补上第六关用时，写入本地排行（总用时升序，只留前 20）
+function recordRun(endingKind){
+  Timer.regionTimes[5] = Math.max(0, performance.now() - Timer.regionStart);
+  const total = Math.max(0, performance.now() - Timer.started);
+  const rec = {
+    name: currentName(),
+    time: Math.round(total),
+    frag: Player.frag,
+    diff: Difficulty.mode,
+    ending: endingKind,
+    date: Date.now(),
+  };
+  const list = loadRankList();
+  list.push(rec);
+  list.sort((a, b) => a.time - b.time);
+  const rank = list.indexOf(rec) + 1;
+  saveRankList(list.slice(0, 20));
+  return { rec, total, rank };
+}
+
+// 主菜单的排行榜面板
+function openRankPanel(){
+  const list = loadRankList();
+  const el = $('rank-list');
+  el.innerHTML = '';
+  if(!list.length){ el.textContent = '暂无通关记录 —— 去打通一遍吧'; }
+  else list.slice(0, 10).forEach((r, i) => el.appendChild(rankRowHTML(r, i, false)));
+  show('rank');
+}
+
+// 结局面板：总用时、每关用时、本次排名
+function renderEndingTime(run){
+  $('ending-total').textContent = '总用时：' + fmtTime(run.total) + '　本机排名：第 ' + run.rank + ' 名';
+  const lv = $('ending-levels');
+  lv.innerHTML = '';
+  Timer.regionTimes.forEach((ms, i) => {
+    const d = document.createElement('div');
+    d.textContent = '区域' + (REGION_CN[i] || (i + 1)) + '　' + fmtTime(ms);
+    lv.appendChild(d);
+  });
+  const list = loadRankList();
+  const er = $('ending-rank');
+  er.innerHTML = '';
+  let shown = false;
+  list.slice(0, 5).forEach((r, i) => {
+    const hl = (r.time === run.rec.time && r.date === run.rec.date);
+    if(hl) shown = true;
+    er.appendChild(rankRowHTML(r, i, hl));
+  });
+  if(!shown){
+    er.appendChild(rankRowHTML(run.rec, run.rank - 1, true));
+  }
+}
 
 /* ============================ 拼贴纹理 ============================ */
 // 预生成几块程序化拼贴纹理（报纸 / 布料 / 照片碎片），作为墙面/地面贴图
@@ -5838,6 +5968,9 @@ function startGame(){
   Player.reset();
   State.corrosionDiverted = false;        // 新开一局：液池未导流
   setSafeDoor(false);
+  Timer.started = performance.now();      // 计时从点「开始游戏」算起
+  Timer.regionStart = Timer.started;
+  Timer.regionTimes = [];
   loadRegion(1);
   State.mode='INTRO'; State.introPhase=0; State.introTimer=0;
   hideAll(); updateHUD();
@@ -5850,6 +5983,7 @@ function startGame(){
 function restartArea(){
   Player.reset();                    // 血量理智归位
   setSafeDoor(false);
+  Timer.regionStart = performance.now();  // 重开本区：本关计时重新开始
   loadRegion(region);                // 区域数据、怪物、书籍机关全部重置
   State.mode='PLAY';
   hideAll(); updateHUD();
@@ -5861,6 +5995,7 @@ const REGION_CN = ['一','二','三','四','五','六'];
 function goRegion(n){
   Player.blinking = false; Player.blinkT = 0;
   setSafeDoor(false);
+  Timer.regionStart = performance.now();  // 新区域计时起点
   loadRegion(n);
   // 穿过一道门，人总算能喘一口气（否则持续的被动消耗会把长跑磨死）
   // 每关刷新理智三档：回满 / 部分 +22 / 不回复
@@ -5875,6 +6010,8 @@ function goRegion(n){
 // 区域通关：显示结算界面（区域一~三可继续下一区）
 function regionClear(n){
   State.mode='CLEAR';
+  Timer.regionTimes[n-1] = performance.now() - Timer.regionStart;   // 记录本关用时
+  $('clear-time').textContent = fmtTime(Timer.regionTimes[n-1]);
   const titles = {
     1:'区域一 · 前厅 —— 已通过', 2:'区域二 · 档案室 —— 已通过',
     3:'区域三 · 回廊 —— 已通过', 4:'区域四 · 实验室 —— 已通过',
@@ -6018,6 +6155,8 @@ function triggerEnding(kind){
   $('ending').classList.toggle('cold', kind !== 'hidden');
   Audio.setCry(0); Audio.setCorrode(0);
   if(kind === 'hidden') Audio.madnessChime(); else Audio.memSeal();
+  const run = recordRun(kind);       // 计时 + 写入本机排行
+  renderEndingTime(run);
   show('ending');
   updateHUD();
 }
@@ -6076,6 +6215,13 @@ document.querySelectorAll('.diff-btn').forEach(b => {
     $('diff-label').textContent = '当前难度：' + DIFF_CN[b.dataset.diff];
   };
 });
+
+// 玩家名字（本地保存，下次打开还在）
+try { if(localStorage.getItem(NAME_KEY)) $('player-name').value = localStorage.getItem(NAME_KEY); } catch(e){}
+$('player-name').oninput = ()=>{ try{ localStorage.setItem(NAME_KEY, $('player-name').value); }catch(e){} };
+// 排行榜
+$('btn-rank').onclick = openRankPanel;
+$('btn-rank-back').onclick = ()=>{ hideAll(); show('menu'); };
 $('btn-howto-back').onclick = ()=>{ show('menu'); };
 $('btn-settings').onclick = ()=>{ show('settings'); };
 $('btn-settings-back').onclick = ()=>{ show(State.mode==='PAUSED'?'pause':'menu'); };
