@@ -5272,7 +5272,8 @@ function drawCorrosion(){
 function drawFaceFlash(){
   const t = performance.now();
   const k = State.faceFlash / 750;               // 1 → 0
-  const on = (t % 100) < 62;                     // 频闪
+  const is96 = State.faceKind === 's096';
+  const on = is96 ? ((t % 70) < 45) : ((t % 100) < 62);   // 096 闪得更急
   ctx.save();
   ctx.fillStyle = 'rgba(0,0,0,0.94)';
   ctx.fillRect(0,0,W,H);
@@ -5280,15 +5281,20 @@ function drawFaceFlash(){
   if(on){
     const cx = W/2 + Math.sin(t*0.13)*14;        // 头在抖
     const cy = H/2 + Math.cos(t*0.17)*10;
-    const s = 1.35 + (1-k)*0.5;                  // 先近后稍退
+    const s = is96 ? 1.55 + (1-k)*0.45 : 1.35 + (1-k)*0.5;  // 096 贴得更近
     // 红/青两层错位的脸（廉价色差）
-    const faceFn = State.faceKind === 's096' ? draw096FaceShape : draw106FaceShape;
+    const faceFn = is96 ? draw096FaceShape : draw106FaceShape;
     faceFn(cx-8, cy, s, '#ff4028', 0.30);
     faceFn(cx+8, cy, s, '#30d2ff', 0.30);
     faceFn(cx, cy, s, '#e2e6d6', 0.92);
+    // 096 额外两层更远的残影，像脸在疯狂抽动
+    if(is96){
+      faceFn(cx-17, cy+7, s, '#ff4028', 0.13);
+      faceFn(cx+17, cy-7, s, '#30d2ff', 0.13);
+    }
 
     // 脸上往下淌的黑液 / 泪痕
-    ctx.fillStyle = State.faceKind === 's096' ? 'rgba(16,14,16,0.8)' : 'rgba(4,8,4,0.85)';
+    ctx.fillStyle = is96 ? 'rgba(16,14,16,0.8)' : 'rgba(4,8,4,0.85)';
     for(let i=0;i<5;i++){
       const x = cx - 190*s + i*95*s + Math.sin(t*0.05+i)*6;
       const y0 = cy - 170*s;
@@ -5360,59 +5366,123 @@ function draw106FaceShape(cx, cy, s, col, a){
   ctx.restore();
 }
 
-// 096 那张脸：惨白、眼窝深陷、嘴张到脱臼、满脸黑色的泪痕
+// 096 那张脸（狂暴版）：灰白开裂的皮肤、暴突血丝的大眼、脱臼到下巴的巨口、黑色泪痕与黑涎
 function draw096FaceShape(cx, cy, s, col, a){
+  const t = performance.now()/1000;
+  const trem = Math.sin(t*57)*1.6;          // 下巴高频颤抖
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(s, s);
   ctx.globalAlpha = a;
   ctx.fillStyle = col;
-  // 脸型：窄长的惨白脸
+  // 脸型：窄长，颧骨突出，下巴尖得不像人
   ctx.beginPath();
-  ctx.moveTo(0, -160);
-  ctx.bezierCurveTo(58, -150, 74, -80, 68, 0);
-  ctx.bezierCurveTo(62, 70, 40, 130, 0, 156);
-  ctx.bezierCurveTo(-40, 130, -62, 70, -68, 0);
-  ctx.bezierCurveTo(-74, -80, -58, -150, 0, -160);
+  ctx.moveTo(0, -168);
+  ctx.bezierCurveTo(56, -156, 78, -84, 70, -6);
+  ctx.bezierCurveTo(64, 62, 44, 118, 16, 150);
+  ctx.bezierCurveTo(4, 166, -4, 166, -16, 150);
+  ctx.bezierCurveTo(-44, 118, -64, 62, -70, -6);
+  ctx.bezierCurveTo(-78, -84, -56, -156, 0, -168);
   ctx.closePath(); ctx.fill();
-  // 两只凹陷的大眼：黑洞 + 极小的高光
-  ctx.fillStyle = '#0a0a0c';
-  ctx.beginPath(); ctx.ellipse(-30, -42, 26, 32, -0.12, 0, TAU); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(30, -42, 26, 32, 0.12, 0, TAU); ctx.fill();
-  ctx.fillStyle = 'rgba(240,240,235,0.9)';
-  ctx.beginPath(); ctx.arc(-30, -48, 4, 0, TAU); ctx.fill();
-  ctx.beginPath(); ctx.arc(30, -48, 4, 0, TAU); ctx.fill();
-  // 细长的鼻子
-  ctx.fillStyle = 'rgba(0,0,0,0.25)';
-  ctx.beginPath();
-  ctx.moveTo(-4, 4); ctx.lineTo(0, 40); ctx.lineTo(4, 4);
-  ctx.closePath(); ctx.fill();
-  // 脱臼的巨嘴：几乎占满下半张脸
-  ctx.fillStyle = '#050507';
-  ctx.beginPath();
-  ctx.moveTo(-56, 66);
-  ctx.quadraticCurveTo(0, 150, 56, 66);
-  ctx.quadraticCurveTo(0, 86, -56, 66);
-  ctx.closePath(); ctx.fill();
-  // 嘴里的细牙
-  ctx.fillStyle = 'rgba(210,205,185,0.8)';
-  for(let i=0;i<10;i++){
-    const x = -48 + i*10.5;
-    const h = 12 + Math.sin(i*1.9)*5;
+
+  // 额头上的裂口：皮肤撕开的锯齿
+  ctx.strokeStyle = 'rgba(120,20,26,0.5)'; ctx.lineWidth = 2;
+  for(let i=0;i<3;i++){
     ctx.beginPath();
-    ctx.moveTo(x-2, 68); ctx.lineTo(x, 68 - h); ctx.lineTo(x+2, 68);
+    ctx.moveTo(-34 + i*26, -118);
+    ctx.lineTo(-28 + i*26, -96 + (i%2 ? 6 : -4));
+    ctx.lineTo(-38 + i*26, -82);
+    ctx.stroke();
+  }
+  // 皮肤干裂的细纹
+  ctx.strokeStyle = 'rgba(60,50,48,0.35)'; ctx.lineWidth = 1.2;
+  for(let i=0;i<6;i++){
+    ctx.beginPath();
+    ctx.moveTo(-56 + i*22, -60 + (i%3)*10);
+    ctx.quadraticCurveTo(-50 + i*22, -34, -58 + i*22, -12);
+    ctx.stroke();
+  }
+
+  // 眼窝：两个拉得太大的黑洞，边缘一圈暴突的血丝
+  for(const sgn of [-1,1]){
+    ctx.fillStyle = '#07070a';
+    ctx.beginPath(); ctx.ellipse(sgn*30, -44, 25, 34, sgn*-0.12, 0, TAU); ctx.fill();
+    // 血丝：从眼窝向外放射
+    ctx.strokeStyle = 'rgba(168,30,34,0.55)'; ctx.lineWidth = 1.4;
+    for(let i=0;i<7;i++){
+      const an = -2.4 + i*0.8;
+      ctx.beginPath();
+      ctx.moveTo(sgn*30 + Math.cos(an)*22, -44 + Math.sin(an)*30);
+      ctx.lineTo(sgn*30 + Math.cos(an)*38, -44 + Math.sin(an)*46);
+      ctx.stroke();
+    }
+    // 眼白：被挤到角落，瞳孔极小
+    ctx.fillStyle = 'rgba(235,235,228,0.95)';
+    ctx.beginPath(); ctx.arc(sgn*30 - sgn*7, -48, 7, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#050508';
+    ctx.beginPath(); ctx.arc(sgn*30 - sgn*8, -48, 2.6, 0, TAU); ctx.fill();
+    // 上眼皮被撑到卷边
+    ctx.strokeStyle = 'rgba(20,14,16,0.9)'; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(sgn*30, -44, 27, Math.PI*1.05, Math.PI*1.95, false);
+    ctx.stroke();
+  }
+
+  // 鼻子：两道细长的孔，鼻梁塌陷
+  ctx.fillStyle = 'rgba(10,10,12,0.9)';
+  ctx.beginPath(); ctx.ellipse(-7, 34, 4, 12, 0.1, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(7, 34, 4, 12, -0.1, 0, TAU); ctx.fill();
+
+  // 巨口：脱臼到下巴，喉咙里是发黑的血色
+  const mg = ctx.createLinearGradient(0, 62, 0, 168);
+  mg.addColorStop(0, '#050507');
+  mg.addColorStop(1, 'rgba(120,18,22,0.85)');
+  ctx.fillStyle = mg;
+  ctx.beginPath();
+  ctx.moveTo(-60, 62);
+  ctx.quadraticCurveTo(0, 158 + trem, 60, 62);
+  ctx.quadraticCurveTo(0, 84, -60, 62);
+  ctx.closePath(); ctx.fill();
+  // 上排牙：参差不齐、挂得很长
+  ctx.fillStyle = 'rgba(214,208,182,0.9)';
+  for(let i=0;i<11;i++){
+    const x = -52 + i*10.4;
+    const h = 10 + Math.abs(Math.sin(i*1.7))*22 + trem*0.4;
+    ctx.beginPath();
+    ctx.moveTo(x-3, 63); ctx.lineTo(x + Math.sin(i*2.3)*2, 63 - h); ctx.lineTo(x+3, 63);
     ctx.closePath(); ctx.fill();
   }
-  // 从眼睛挂下来的黑色泪痕
-  ctx.fillStyle = 'rgba(16,14,16,0.7)';
-  ctx.fillRect(-33, -22, 5, 64);
-  ctx.fillRect(28, -22, 5, 64);
-  ctx.fillRect(-20, -14, 3.5, 48);
-  ctx.fillRect(17, -14, 3.5, 48);
-  // 颧骨阴影
-  ctx.fillStyle = 'rgba(0,0,0,0.14)';
-  ctx.beginPath(); ctx.ellipse(-46, 16, 20, 26, 0.3, 0, TAU); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(46, 16, 20, 26, -0.3, 0, TAU); ctx.fill();
+  // 下排牙：短、歪、朝外翻
+  ctx.fillStyle = 'rgba(196,188,160,0.85)';
+  for(let i=0;i<9;i++){
+    const x = -44 + i*11;
+    const h = 6 + Math.abs(Math.sin(i*2.9+1))*12;
+    ctx.beginPath();
+    ctx.moveTo(x-3, 66 + h); ctx.lineTo(x, 66); ctx.lineTo(x+3, 66 + h);
+    ctx.closePath(); ctx.fill();
+  }
+  // 嘴角挂下来的黑涎
+  ctx.strokeStyle = 'rgba(8,8,10,0.9)'; ctx.lineWidth = 3; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(-56, 70); ctx.quadraticCurveTo(-64, 96, -58, 118); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(56, 70); ctx.quadraticCurveTo(64, 96, 58, 118); ctx.stroke();
+
+  // 四道黑色泪痕（带一点湿的反光）
+  ctx.fillStyle = 'rgba(12,10,14,0.8)';
+  ctx.fillRect(-34, -20, 6, 74);
+  ctx.fillRect(28, -20, 6, 74);
+  ctx.fillRect(-21, -12, 3.5, 56);
+  ctx.fillRect(18, -12, 3.5, 56);
+  ctx.fillStyle = 'rgba(220,225,225,0.22)';
+  ctx.fillRect(-33, -18, 1.6, 70);
+  ctx.fillRect(29, -18, 1.6, 70);
+
+  // 颧骨与颞部的阴影，让脸更凹陷
+  ctx.fillStyle = 'rgba(0,0,0,0.18)';
+  ctx.beginPath(); ctx.ellipse(-48, 18, 20, 28, 0.3, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(48, 18, 20, 28, -0.3, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(-40, -92, 18, 24, 0.2, 0, TAU); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(40, -92, 18, 24, -0.2, 0, TAU); ctx.fill();
+
   ctx.restore();
 }
 
