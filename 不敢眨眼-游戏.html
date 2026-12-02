@@ -177,14 +177,24 @@
           <span id="san-speed-val" class="typing" style="min-width:44px;">1.0×</span>
         </div>
       </div>
-      <div class="name-row">
-        <input id="player-name" maxlength="12" placeholder="输入你的名字（留空则记为「无名」）">
-      </div>
       <button class="menu-btn" id="btn-start">开 始 游 戏</button>
       <button class="menu-btn" id="btn-rank">通 关 排 行 榜</button>
       <button class="menu-btn" id="btn-howto">操 作 说 明</button>
       <button class="menu-btn" id="btn-settings">设 置</button>
       <div class="note">16+ 心理恐怖 · 无血腥画面<br>建议佩戴耳机，关闭灯光体验</div>
+    </div>
+  </div>
+
+  <!-- 起名（开始游戏后） -->
+  <div id="name" class="overlay">
+    <div class="panel">
+      <h2 style="letter-spacing:.3em;margin-bottom:6px;">在 开 始 之 前</h2>
+      <div class="dim" style="font-size:12.5px;margin-bottom:16px;">登记一下你的名字。收容程序会记住你是谁。</div>
+      <div class="name-row" style="margin:0 0 18px;">
+        <input id="player-name" maxlength="12" placeholder="输入你的名字（留空则记为「无名」）">
+      </div>
+      <button class="menu-btn" id="btn-name-start">进 入 收 容 所</button>
+      <button class="menu-btn" id="btn-name-back" style="opacity:.65;">返 回</button>
     </div>
   </div>
 
@@ -965,6 +975,8 @@ const Input = {
   keys:{}, mouse:{x:W/2, y:H/2}, _mouseSet:false,
   init(){
     window.addEventListener('keydown', e=>{
+      // 正在输入框里打字（起名等）时不拦截按键
+      if(e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
       const k=e.key.toLowerCase();
       if(['w','a','s','d',' ','arrowup','arrowdown','arrowleft','arrowright','shift','f','e'].includes(k) || e.key===' '){
         this.keys[k]=true;
@@ -987,6 +999,7 @@ const State = {
   mode:'MENU', // MENU | INTRO | PLAY | PAUSED | DEATH | CLEAR | READ
   prevMode:'MENU',
   introTimer:0, introPhase:0,
+  transTimer:0, transPhase:0, transTarget:0,   // 关卡过渡文字
   shake:0, shakeX:0, shakeY:0,
   toastTimer:0,
   faceFlash:0,    // 106 抓住你时的突脸闪现剩余时间（毫秒）
@@ -2483,6 +2496,7 @@ function resolveCircle(x, y, r, list){
 /* ============================ 更新逻辑 ============================ */
 function update(dt){
   if(State.mode==='INTRO'){ updateIntro(dt); return; }
+  if(State.mode==='TRANS'){ updateTrans(dt); return; }
   if(State.mode!=='PLAY'){ return; }
 
   // 理智随时间极缓慢下降（黑暗中的持续压力；真正的消耗来自怪物）
@@ -3036,31 +3050,44 @@ function startBlink(resetPressure){
 
 /* ============================ 开场钩子 ============================ */
 /*
- * 节奏（约 5 秒，满足"10 秒内出现强钩子"）：
- *   p0 黑屏文字 → p1 微光下 173 出现在身后 → p2 强制眨眼（黑屏，它趁机贴上来）
- *   → p3 睁眼，它已在 175 像素外 → 进入游玩
+ * 第二人称开场（约 8 秒）：
+ *   两段黑屏独白 → 微光下 173 出现在身后 → 强制眨眼（它趁机贴上来）→ 睁眼提示
  */
+const INTRO_LINES = [
+  { dark:0.97, dur:1500, t:'你醒了过来。', s:'后脑勺贴着冰冷的地砖。' },
+  { dark:0.95, dur:2100, t:'你听见自己的呼吸。', s:'墙上的旧报纸沙沙响 —— 像有人在翻它们。' },
+  { dark:0.58, dur:2300, place:true, t:'别眨眼。', s:'慢慢转过去 —— 它就在你身后。' },
+  { dark:0.98, dur:420, blink:true, t:'你 眨 了 一 下 眼', s:'' },
+  { dark:0.32, dur:1700, t:'睁开眼 —— 它更近了。', s:'不要移开视线。' },
+];
+
 function updateIntro(dt){
-  State.introTimer+=dt;
-  const p=State.introPhase;
-  if(p===0 && State.introTimer>600){
-    State.introPhase=1; State.introTimer=0;
-  } else if(p===1 && State.introTimer>2400){
-    // 强制眨眼：黑屏期间 173 逼近到玩家背后
-    Player.blinking=true; Player.blinkT=BLINK_TIME; Player.blinkPressure=100;
-    const back=Player.facing+Math.PI;
-    const tx=Player.x+Math.cos(back)*175, ty=Player.y+Math.sin(back)*175;
-    const res=resolveCircle(tx,ty,S173_R);
-    S173.x=res.x; S173.y=res.y;
-    State.introPhase=2; State.introTimer=0;
-  } else if(p===2 && State.introTimer>BLINK_TIME){
-    Player.blinking=false; Player.blinkPressure=0;
-    Audio.stoneScrape();
-    State.introPhase=3; State.introTimer=0;
-  } else if(p===3 && State.introTimer>1200){
-    S173.idleT=2600;              // 给它 2.6 秒的"静止期"，让玩家有时间转身
-    State.mode='PLAY';
+  State.introTimer += dt;
+  const st = INTRO_LINES[State.introPhase];
+  if(!st){
+    S173.idleT = 2600;              // 给它 2.6 秒"静止期"，让玩家有时间转身
+    State.mode = 'PLAY';
     toast('鼠标转向它 —— 不 要 移 开 视 线', 2800);
+    return;
+  }
+  if(st.blink && !Player.blinking){
+    Player.blinking = true; Player.blinkT = BLINK_TIME; Player.blinkPressure = 100;
+  }
+  if(State.introTimer > st.dur){
+    if(st.blink){
+      Player.blinking = false; Player.blinkPressure = 0;
+      Audio.stoneScrape();
+    }
+    const next = INTRO_LINES[State.introPhase + 1];
+    if(next && next.place){
+      // 173 出现在正背后 175px 处
+      const back = Player.facing + Math.PI;
+      const tx = Player.x + Math.cos(back)*175, ty = Player.y + Math.sin(back)*175;
+      const res = resolveCircle(tx, ty, S173_R);
+      S173.x = res.x; S173.y = res.y;
+    }
+    State.introPhase++;
+    State.introTimer = 0;
   }
 }
 
@@ -3630,6 +3657,8 @@ function render(){
 
   // 开场钩子的屏幕层
   if(State.mode==='INTRO') drawIntroOverlay();
+  // 关卡过渡的文字层
+  if(State.mode==='TRANS') drawTransOverlay();
 }
 
 /* ==================== 眨眼幻觉：六种随机幻象 ==================== */
@@ -5692,29 +5721,93 @@ function drawAberration(panic){
   ctx.restore();
 }
 
-/* 开场钩子屏幕层 */
+/* 开场钩子屏幕层（第二人称独白，逐行淡入淡出） */
 function drawIntroOverlay(){
-  const p=State.introPhase;
-  ctx.textAlign='center';
-  if(p===0){
-    ctx.fillStyle='rgba(0,0,0,0.97)'; ctx.fillRect(0,0,W,H);
-    ctx.fillStyle='#d8d0c4'; ctx.font='600 26px "Microsoft YaHei"';
-    ctx.fillText('它只在你看不见它的时候移动', W/2, H/2);
-  } else if(p===1){
-    ctx.fillStyle='rgba(0,0,0,0.62)'; ctx.fillRect(0,0,W,H);
-    ctx.fillStyle='#e07a5f'; ctx.font='700 30px "Microsoft YaHei"';
-    ctx.fillText('它就在你身后', W/2, H/2-14);
-    ctx.fillStyle='rgba(203,191,168,0.75)'; ctx.font='16px "Microsoft YaHei"';
-    ctx.fillText('慢慢转过去 —— 不要移开视线', W/2, H/2+26);
-  } else if(p===2){
-    ctx.fillStyle='rgba(0,0,0,0.98)'; ctx.fillRect(0,0,W,H);
-    ctx.fillStyle='rgba(216,208,196,0.5)'; ctx.font='600 22px "Microsoft YaHei"';
-    ctx.fillText('你 眨 了 一 下 眼', W/2, H/2);
-  } else if(p===3){
-    ctx.fillStyle='rgba(0,0,0,0.32)'; ctx.fillRect(0,0,W,H);
-    ctx.fillStyle='#d8d0c4'; ctx.font='600 24px "Microsoft YaHei"';
-    ctx.fillText('睁开眼 —— 它更近了', W/2, H/2+150);
+  const st = INTRO_LINES[State.introPhase];
+  if(!st) return;
+  const a = clamp(Math.min(State.introTimer / 300, (st.dur - State.introTimer) / 300), 0, 1);
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(0,0,0,' + st.dark + ')';
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalAlpha = a;
+  ctx.fillStyle = st.blink ? 'rgba(216,208,196,0.55)' : (st.place ? '#e07a5f' : '#d8d0c4');
+  ctx.font = (st.blink ? '600 22px' : '600 30px') + ' "Microsoft YaHei"';
+  const y = st.s ? H/2 - 14 : H/2;
+  ctx.fillText(st.t, W/2, y);
+  if(st.s){
+    ctx.fillStyle = 'rgba(203,191,168,0.75)';
+    ctx.font = '16px "Microsoft YaHei"';
+    ctx.fillText(st.s, W/2, y + 34);
   }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+/* ============================ 关卡过渡 ============================ */
+/*
+ * 每一关之间的过渡：黑底上逐行打出第二人称的文字，
+ * 行与行之间淡入淡出；最后一行的颜色偏红，随后进入游玩。
+ */
+const TRANS_LINES = {
+  2: ['你推开安全门。', '门在身后自己合上了 —— 哭声被关在里面。', '这里很安静。纸比安静更旧。'],
+  3: ['你走进回廊。', '走了很久，又看见那盏坏掉的灯。', '墙在渗水的地方，别靠太近。'],
+  4: ['气闸在你身后落下。', '玻璃后面，泡着的东西动了一下。', '地上的积液，别踩。'],
+  5: ['你踩上收容层的铁板。', '远处有东西在磨牙。', '它在等你先动。'],
+  6: ['你来到最后一层。', '墙上贴满了眼睛。', '每一只都认识你。'],
+};
+const TRANS_DUR = 1500;      // 每行停留毫秒
+
+function startTransition(n){
+  Player.blinking = false; Player.blinkT = 0;
+  setSafeDoor(false);
+  Timer.regionStart = performance.now();   // 新区域计时起点
+  loadRegion(n);
+  // 穿过一道门，人总算能喘一口气（否则持续的被动消耗会把长跑磨死）
+  // 每关刷新理智三档：回满 / 部分 +22 / 不回复
+  if(Difficulty.sanityRefresh === 'full'){ relief(18, 100); }
+  else if(Difficulty.sanityRefresh === 'none'){ relief(18, 0); }
+  else { relief(18, 22); }
+  State.transTarget = n;
+  State.transPhase = 0;
+  State.transTimer = 0;
+  State.mode = 'TRANS';
+  hideAll(); updateHUD();
+}
+
+function updateTrans(dt){
+  State.transTimer += dt;
+  const lines = TRANS_LINES[State.transTarget] || [];
+  if(State.transTimer > TRANS_DUR){
+    if(State.transPhase + 1 >= lines.length){
+      State.mode = 'PLAY';
+      toast('区域' + (REGION_CN[State.transTarget - 1] || State.transTarget) + ' · ' + REGIONS[State.transTarget].title, 2600);
+    } else {
+      State.transPhase++;
+      State.transTimer = 0;
+    }
+  }
+}
+
+function drawTransOverlay(){
+  const lines = TRANS_LINES[State.transTarget] || [];
+  const idx = Math.min(State.transPhase, lines.length - 1);
+  const st = lines[idx];
+  if(!st) return;
+  const a = clamp(Math.min(State.transTimer / 300, (TRANS_DUR - State.transTimer) / 300), 0, 1);
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(0,0,0,' + (0.82 - 0.10 * idx) + ')';
+  ctx.fillRect(0, 0, W, H);
+  ctx.globalAlpha = a;
+  ctx.fillStyle = (idx === lines.length - 1) ? '#e07a5f' : '#d8d0c4';
+  ctx.font = '600 28px "Microsoft YaHei"';
+  ctx.fillText(st, W/2, H/2 - 10);
+  ctx.fillStyle = 'rgba(203,191,168,0.6)';
+  ctx.font = '13px "Microsoft YaHei"';
+  ctx.fillText('区域 ' + (REGION_CN[State.transTarget - 1] || '') + ' · ' + (REGIONS[State.transTarget] || {}).title, W/2, H/2 + 40);
+  ctx.globalAlpha = 1;
+  ctx.restore();
 }
 
 /* ==================== 区域六：记忆之庭 / 拼贴漩涡 / 记忆闸 ==================== */
@@ -6087,22 +6180,8 @@ function restartArea(){
   toast('区域已重开', 1500);
 }
 
-// 进入下一区域
+// 区域中文名（结局面板与过渡文字用）
 const REGION_CN = ['一','二','三','四','五','六'];
-function goRegion(n){
-  Player.blinking = false; Player.blinkT = 0;
-  setSafeDoor(false);
-  Timer.regionStart = performance.now();  // 新区域计时起点
-  loadRegion(n);
-  // 穿过一道门，人总算能喘一口气（否则持续的被动消耗会把长跑磨死）
-  // 每关刷新理智三档：回满 / 部分 +22 / 不回复
-  if(Difficulty.sanityRefresh === 'full'){ relief(18, 100); }
-  else if(Difficulty.sanityRefresh === 'none'){ relief(18, 0); }
-  else { relief(18, 22); }
-  State.mode='PLAY';
-  hideAll(); updateHUD();
-  toast('区域' + (REGION_CN[n-1] || n) + ' · ' + REGIONS[n].title, 2600);
-}
 
 // 区域通关：显示结算界面（区域一~三可继续下一区）
 function regionClear(n){
@@ -6124,21 +6203,21 @@ function regionClear(n){
       '再往里，是堆满旧档案的房间 —— 那里有另一种哭声。';
     next.style.display = 'block';
     next.textContent = '进 入 区 域 二';
-    next.onclick = ()=>{ goRegion(2); };
+    next.onclick = ()=>{ startTransition(2); };
   } else if(n === 2){
     $('clear-body').innerHTML =
       '安全门在身后合上，哭声被关在了里面。<br>' +
       '门外是一条回廊。你走了很久，却总看到同一盏坏掉的灯。';
     next.style.display = 'block';
     next.textContent = '进 入 区 域 三';
-    next.onclick = ()=>{ goRegion(3); };
+    next.onclick = ()=>{ startTransition(3); };
   } else if(n === 3){
     $('clear-body').innerHTML =
       '应急闸门在身后落下，黑液从门缝里渗出来又缩了回去。<br>' +
       '走廊尽头是一间温室 —— 玻璃后面泡着的东西，还在动。';
     next.style.display = 'block';
     next.textContent = '进 入 区 域 四';
-    next.onclick = ()=>{ goRegion(4); };
+    next.onclick = ()=>{ startTransition(4); };
   } else if(n === 4){
     $('clear-body').innerHTML =
       '三号槽的阀门合上，地上的积液一点点退下去，露出焦黑的砖缝。<br>' +
@@ -6146,7 +6225,7 @@ function regionClear(n){
       '更像是为了关住"它"以外的一切。';
     next.style.display = 'block';
     next.textContent = '进 入 区 域 五';
-    next.onclick = ()=>{ goRegion(5); };
+    next.onclick = ()=>{ startTransition(5); };
   } else if(n === 5){
     $('clear-body').innerHTML =
       '闸板压下去的那一刻，整个收容层都安静了。<br>' +
@@ -6154,7 +6233,7 @@ function regionClear(n){
       '门后面还有一段路 —— 墙上贴满了眼睛。';
     next.style.display = 'block';
     next.textContent = '进 入 区 域 六';
-    next.onclick = ()=>{ goRegion(6); };
+    next.onclick = ()=>{ startTransition(6); };
   } else {
     $('clear-body').innerHTML = '区域已通过。';
     next.style.display = 'none';
@@ -6300,7 +6379,10 @@ Textures.build();
 loadRegion(1);          // 先装载区域一，让菜单背景有内容
 
 // 菜单按钮
-$('btn-start').onclick = startGame;
+$('btn-start').onclick = ()=>{ show('name'); };
+$('btn-name-start').onclick = startGame;
+$('btn-name-back').onclick = ()=>{ show('menu'); };
+$('player-name').addEventListener('keydown', e=>{ if(e.key === 'Enter') startGame(); });
 $('btn-howto').onclick = ()=>{ show('howto'); };
 
 // 难度选择
@@ -6370,6 +6452,8 @@ window.addEventListener('keydown', e=>{
     if(k==='escape' || k==='p'){ State.mode='PLAY'; hideAll(); }
   } else if(State.mode==='READ'){
     if(k==='escape' || k==='e' || e.key===' '){ $('read-panel').classList.remove('show'); State.mode=State.prevMode; }
+  } else if(State.mode==='TRANS'){
+    if(k==='e' || k===' ' || k==='enter' || k==='escape'){ State.transTimer = 999999; }
   }
 });
 
