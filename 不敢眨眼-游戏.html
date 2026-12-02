@@ -1331,7 +1331,7 @@ const REGIONS = {
   2: {
     title: '档案室 · 纸之迷宫',
     spawn: { x: 150, y: 1250 },
-    hudHint: '不要看它的脸 · E 互动 · F 眨眼 · 被追时躲进左侧观察室并关门',
+    hudHint: '档案室没有灯 —— 只有你看过去的地方是亮的 · 不要看它的脸',
     walls: [
       {x:0,y:0,w:2000,h:40}, {x:0,y:1360,w:2000,h:40},
       {x:0,y:0,w:40,h:1400}, {x:1960,y:0,w:40,h:1400},
@@ -3607,6 +3607,7 @@ function render(){
 
   // ---- 屏幕空间后期：视野暗角 / 噪点 / 色差 / 理智扭曲 ----
   const panic = 1 - Player.san/100;
+  drawConeDarkness();      // 区域二：视野锥外全黑
   drawDarkness(panic);
   drawNoise(panic);
   if(panic>0.35) drawAberration(panic);
@@ -5659,6 +5660,41 @@ function drawPlayer(){
 }
 
 /* 视野暗角（理智越低，可见范围越窄、越黑） */
+/* ---- 区域二「档案室」：只有视野锥内可见（锥外全黑，逼你转头去看） ---- */
+let coneMaskCanvas = null;
+const CONE_VIS_HALF = 0.85;          // 可见锥半角（比判定用的 CONE_HALF 更宽，方便导航）
+
+function drawConeDarkness(){
+  if(region !== 2 || State.mode !== 'PLAY') return;
+  if(!coneMaskCanvas){
+    coneMaskCanvas = document.createElement('canvas');
+    coneMaskCanvas.width = W/2; coneMaskCanvas.height = H/2;
+  }
+  const g = coneMaskCanvas.getContext('2d');
+  const cx = W/4, cy = H/4, R = VIEW_DIST/2;
+  g.setTransform(1,0,0,1,0,0);
+  g.clearRect(0,0,W/2,H/2);
+  // 全屏黑 + 挖掉视野锥（evenodd）
+  g.beginPath();
+  g.rect(0,0,W/2,H/2);
+  g.moveTo(cx, cy);
+  g.arc(cx, cy, R, Player.facing - CONE_VIS_HALF, Player.facing + CONE_VIS_HALF);
+  g.closePath();
+  g.fillStyle = '#000';
+  g.fill('evenodd');
+  // 视野越远越暗：锥内远处逐渐没入黑暗
+  const vg = g.createRadialGradient(cx, cy, R*0.3, cx, cy, R);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(0,0,0,0.8)');
+  g.fillStyle = vg;
+  g.fillRect(0,0,W/2,H/2);
+  // 半分辨率放大回全屏 = 自带柔和边缘
+  ctx.save();
+  try { ctx.filter = 'blur(4px)'; } catch(e){}
+  ctx.drawImage(coneMaskCanvas, 0, 0, W, H);
+  ctx.restore();
+}
+
 function drawDarkness(panic){
   const inner = 170 - panic*70;          // 理智越低，清晰区越小
   const outer = 640 - panic*90;
@@ -5750,7 +5786,7 @@ function drawIntroOverlay(){
  * 行与行之间淡入淡出；最后一行的颜色偏红，随后进入游玩。
  */
 const TRANS_LINES = {
-  2: ['你推开安全门。', '门在身后自己合上了 —— 哭声被关在里面。', '这里很安静。纸比安静更旧。'],
+  2: ['你推开安全门。', '门在身后自己合上了 —— 哭声被关在里面。', '这里很黑。只有你看过去的地方是亮的。'],
   3: ['你走进回廊。', '走了很久，又看见那盏坏掉的灯。', '墙在渗水的地方，别靠太近。'],
   4: ['气闸在你身后落下。', '玻璃后面，泡着的东西动了一下。', '地上的积液，别踩。'],
   5: ['你踩上收容层的铁板。', '远处有东西在磨牙。', '它在等你先动。'],
