@@ -990,6 +990,17 @@ const Input = {
       this.mouse.y=(e.clientY-r.top)*(H/r.height);
       this._mouseSet=true;
     });
+    // 点击可交互物 = 按一次 E（有些玩家习惯用鼠标点）
+    canvas.addEventListener('click', e=>{
+      if(State.mode !== 'PLAY') return;
+      const r = canvas.getBoundingClientRect();
+      const wx = (e.clientX - r.left)*(W/r.width) + State.camX;
+      const wy = (e.clientY - r.top)*(H/r.height) + State.camY;
+      for(const it of interactables){
+        if(it.done && it.kind!=='book') continue;
+        if(dist2(wx, wy, it.x, it.y) <= it.r*it.r){ tryInteract(); return; }
+      }
+    });
   },
   isDown(k){ return !!this.keys[k]; }
 };
@@ -1332,7 +1343,7 @@ const REGIONS = {
   2: {
     title: '档案室 · 纸之迷宫',
     spawn: { x: 150, y: 1250 },
-    hudHint: '档案室没有灯 —— 只有你看过去的地方是亮的 · 不要看它的脸',
+    hudHint: '档案室没有灯 —— 只有你看过去的地方是亮的 · 靠近按 E 或点它 · 不要看它的脸',
     walls: [
       {x:0,y:0,w:2000,h:40}, {x:0,y:1360,w:2000,h:40},
       {x:0,y:0,w:40,h:1400}, {x:1960,y:0,w:40,h:1400},
@@ -3631,6 +3642,9 @@ function render(){
   // 106 抓住你时的突脸闪现（全屏）
   if(State.faceFlash > 0) drawFaceFlash();
 
+  // 交互提示（盖在黑暗层上，永远可见）
+  drawInteractPrompt();
+
   // 配比错误时倒喷上来的腐蚀液
   drawSpray();
 
@@ -4980,38 +4994,6 @@ function drawInteractables(){
       }
     }
 
-    // 交互提示圈（书要显示编号说明，方便玩家记录顺序）
-    const near = dist2(Player.x,Player.y,it.x,it.y) <= it.r*it.r;
-    if(near && !(it.kind==='book' && puzzleDone)){
-      ctx.strokeStyle='rgba(127,212,193,0.7)'; ctx.lineWidth=2;
-      ctx.beginPath(); ctx.arc(it.x,it.y,it.r,0,TAU); ctx.stroke();
-      ctx.fillStyle='rgba(127,212,193,0.85)'; ctx.font='12px "Microsoft YaHei"'; ctx.textAlign='center';
-      let label = it.label;
-      if(it.kind==='book') label = '书脊 · 编号 0' + (it.num||'?');
-      if(it.kind==='safeDoor') label = safeDoorClosed ? '拉开观察室的门' : '关上观察室的门';
-      if(it.id==='exit2') label = puzzleDone ? '安全门（已解锁）' : '安全门（锁着）';
-      if(it.id==='exit3') label = lampsDone ? '应急闸门（已通电）' : '应急闸门（断电）';
-      if(it.kind==='switch') label = lampLit[(it.order||1)-1] ? (it.label + '（已亮）') : (it.label + ' · 合闸');
-      if(it.kind==='station') label = valveKnown[it.idx] ? (it.label + '（' + valveTarget[it.idx] + ' 格）') : (it.label + ' · 读液面');
-      if(it.kind==='valve') label = it.label + '（' + (valveSet[it.idx]||0) + ' 格）';
-      if(it.kind==='lever') label = valveDone ? '总阀（已开）' : '总阀 · 开阀';
-      if(it.id==='exit4') label = valveDone ? '气闸（已解锁）' : '气闸（锁死）';
-      if(it.kind==='breaker') label = breakerDone[it.idx] ? (it.label + '（已切断）') : (it.label + ' · 拉闸');
-      if(it.kind==='suppress') label = powerOff ? '释放闸 · 拉下' : '释放闸（没电）';
-      if(it.id==='exit5') label = S682.state === 'trapped' ? '应急升降梯（已解锁）' : '应急升降梯（锁死）';
-      if(it.kind==='memory'){
-        const done = Memory.stage >= it.idx, cur = Memory.stage === it.idx - 1;
-        label = '第' + MEM_CN[it.idx-1] + '段记忆' + (done ? '（已归位）' : (cur ? ' · 触碰' : '（还没轮到）'));
-      }
-      if(it.kind==='memdrop'){
-        label = Memory.stage >= 4 ? '记忆闸（已落下）'
-              : (MemDrop.cooldown > 0 ? '记忆闸（液压复位中）' : '记忆闸 · 拉下');
-      }
-      if(it.kind==='memlamp') label = memLightT > 0 ? '记忆灯（光还在眼睛里）' : '记忆灯 · 站到灯下';
-      if(it.kind==='sign') label = signPoked ? '门牌 · 把它扶正' : '门牌 · 看一看';
-      if(it.id==='exit6') label = Memory.stage >= 4 ? '逃生闸门（已解锁）' : '逃生闸门（记忆未齐）';
-      ctx.fillText('[E] '+label, it.x, it.y-it.r-8);
-    }
     ctx.restore();
   }
 }
@@ -5823,6 +5805,56 @@ function drawConeDarkness(){
   ctx.save();
   try { ctx.filter = 'blur(4px)'; } catch(e){}
   ctx.drawImage(coneMaskCanvas, 0, 0, W, H);
+  ctx.restore();
+}
+
+// 屏幕空间：离玩家足够近的交互物的提示圈与 [E] 标签。
+// 盖在黑暗层之上，档案室那种全黑场景里也永远看得清。
+function drawInteractPrompt(){
+  if(State.mode !== 'PLAY') return;
+  ctx.save();
+  ctx.textAlign = 'center';
+  for(const it of interactables){
+    if(it.done && it.kind!=='book') continue;
+    const near = dist2(Player.x, Player.y, it.x, it.y) <= it.r*it.r;
+    if(!near || (it.kind==='book' && puzzleDone)) continue;
+    const sx = it.x - State.camX, sy = it.y - State.camY;
+    if(sx < -80 || sx > W+80 || sy < -80 || sy > H+80) continue;
+    // 提示圈
+    ctx.strokeStyle = 'rgba(127,212,193,0.9)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(sx, sy, it.r, 0, TAU); ctx.stroke();
+    let label = it.label;
+    if(it.kind==='book') label = '书脊 · 编号 0' + (it.num||'?');
+    if(it.kind==='safeDoor') label = safeDoorClosed ? '拉开观察室的门' : '关上观察室的门';
+    if(it.id==='exit2') label = puzzleDone ? '安全门（已解锁）' : '安全门（锁着）';
+    if(it.id==='exit3') label = lampsDone ? '应急闸门（已通电）' : '应急闸门（断电）';
+    if(it.kind==='switch') label = lampLit[(it.order||1)-1] ? (it.label + '（已亮）') : (it.label + ' · 合闸');
+    if(it.kind==='station') label = valveKnown[it.idx] ? (it.label + '（' + valveTarget[it.idx] + ' 格）') : (it.label + ' · 读液面');
+    if(it.kind==='valve') label = it.label + '（' + (valveSet[it.idx]||0) + ' 格）';
+    if(it.kind==='lever') label = valveDone ? '总阀（已开）' : '总阀 · 开阀';
+    if(it.id==='exit4') label = valveDone ? '气闸（已解锁）' : '气闸（锁死）';
+    if(it.kind==='breaker') label = breakerDone[it.idx] ? (it.label + '（已切断）') : (it.label + ' · 拉闸');
+    if(it.kind==='suppress') label = powerOff ? '释放闸 · 拉下' : '释放闸（没电）';
+    if(it.id==='exit5') label = S682.state === 'trapped' ? '应急升降梯（已解锁）' : '应急升降梯（锁死）';
+    if(it.kind==='memory'){
+      const done = Memory.stage >= it.idx, cur = Memory.stage === it.idx - 1;
+      label = '第' + MEM_CN[it.idx-1] + '段记忆' + (done ? '（已归位）' : (cur ? ' · 触碰' : '（还没轮到）'));
+    }
+    if(it.kind==='memdrop'){
+      label = Memory.stage >= 4 ? '记忆闸（已落下）'
+            : (MemDrop.cooldown > 0 ? '记忆闸（液压复位中）' : '记忆闸 · 拉下');
+    }
+    if(it.kind==='memlamp') label = memLightT > 0 ? '记忆灯（光还在眼睛里）' : '记忆灯 · 站到灯下';
+    if(it.kind==='sign') label = signPoked ? '门牌 · 把它扶正' : '门牌 · 看一看';
+    if(it.id==='exit6') label = Memory.stage >= 4 ? '逃生闸门（已解锁）' : '逃生闸门（记忆未齐）';
+    // 标签底衬，保证在任何背景上都读得清
+    ctx.font = '13px "Microsoft YaHei"';
+    const tw = ctx.measureText('[E] ' + label).width;
+    ctx.fillStyle = 'rgba(8,8,10,0.78)';
+    ctx.fillRect(sx - tw/2 - 9, sy - it.r - 26, tw + 18, 22);
+    ctx.fillStyle = '#7fd4c1';
+    ctx.fillText('[E] ' + label, sx, sy - it.r - 10);
+  }
   ctx.restore();
 }
 
