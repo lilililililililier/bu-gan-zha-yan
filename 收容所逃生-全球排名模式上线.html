@@ -73,6 +73,13 @@
   #player-name{ flex:1; background:#1a140e; color:var(--ink); border:1px solid rgba(138,106,58,.6); padding:10px 12px; font-family:inherit; letter-spacing:.15em; }
   #player-name::placeholder{ color:#6a655c; }
   .rank-list{ width:100%; max-height:38vh; overflow-y:auto; margin:14px 0 8px; text-align:left; font-size:13.5px; }
+  .rank-tabs{ display:flex; flex-wrap:wrap; gap:6px; justify-content:center; margin:10px 0 12px; }
+  .rank-tab{
+    background:#1a140e; color:var(--paper); border:1px solid rgba(138,106,58,.5);
+    font-family:inherit; font-size:12px; letter-spacing:.12em; padding:5px 10px; cursor:pointer; transition:.15s;
+  }
+  .rank-tab:hover{ border-color:var(--glow); color:#fff; }
+  .rank-tab.on{ border-color:var(--glow); color:#fff; box-shadow:0 0 10px rgba(127,212,193,.25); }
   .rank-row{ display:flex; gap:10px; padding:7px 4px; border-bottom:1px solid rgba(255,255,255,.06); align-items:baseline; }
   .rank-row .rk{ color:var(--glow); font-family:ui-monospace,Consolas,monospace; min-width:26px; }
   .rank-row .rn{ flex:1; color:#e8e2d0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -178,7 +185,7 @@
         </div>
       </div>
       <button class="menu-btn" id="btn-start">开 始 游 戏</button>
-      <button class="menu-btn" id="btn-rank">通 关 排 行 榜</button>
+      <button class="menu-btn" id="btn-rank">排 行 榜</button>
       <button class="menu-btn" id="btn-howto">操 作 说 明</button>
       <button class="menu-btn" id="btn-settings">设 置</button>
       <div class="note">16+ 心理恐怖 · 无血腥画面<br>建议佩戴耳机，关闭灯光体验</div>
@@ -263,6 +270,8 @@
         <div id="clear-body"></div>
         <div style="margin-top:10px;">文件碎片：<span class="typing" id="clear-frag">0 / 12</span></div>
         <div style="margin-top:4px;">本关用时：<span class="typing" id="clear-time">—</span></div>
+        <div style="margin-top:12px;color:var(--glow);letter-spacing:.12em;" id="clear-rank-title"></div>
+        <div class="rank-list" id="clear-rank"></div>
       </div>
       <button class="menu-btn" id="btn-clear-next">进 入 区 域 二</button>
       <button class="menu-btn" id="btn-clear-menu">返 回 主 菜 单</button>
@@ -289,11 +298,12 @@
     </div>
   </div>
 
-  <!-- 通关排行榜（本机记录） -->
+  <!-- 排行榜（总榜 + 每关分榜） -->
   <div id="rank" class="overlay">
     <div class="panel">
-      <h2 style="letter-spacing:.3em;margin-bottom:4px;">通 关 排 行 榜</h2>
-      <div class="dim" style="font-size:12px;margin-bottom:6px;">按总用时升序 · 经 GitHub 同步的全球排行</div>
+      <h2 style="letter-spacing:.3em;margin-bottom:4px;">排 行 榜</h2>
+      <div class="dim" style="font-size:12px;margin-bottom:4px;">用时升序 · 经 GitHub 同步的全球排行</div>
+      <div class="rank-tabs" id="rank-tabs"></div>
       <div class="rank-list" id="rank-list">暂无通关记录 —— 去打通一遍吧</div>
       <button class="menu-btn" id="btn-rank-back">返 回</button>
     </div>
@@ -1037,6 +1047,7 @@ const Timer = {
 };
 
 const RANK_KEY = 'bgzy_rank';
+const RANK_LV_KEY = 'bgzy_rank_lv';
 const NAME_KEY = 'bgzy_name';
 const ENDING_LABEL = { normal:'失忆的出口', true:'收容协议', hidden:'这里很安全' };
 
@@ -1052,6 +1063,23 @@ function loadRankList(){
 }
 function saveRankList(list){
   try { localStorage.setItem(RANK_KEY, JSON.stringify(list)); } catch(e){}
+}
+
+// 单关分榜：六个区域的本地排行（下标 = 区域号 - 1）
+function emptyLevelRanks(){ return [[],[],[],[],[],[]]; }
+function loadLevelRanks(){
+  try{
+    const o = JSON.parse(localStorage.getItem(RANK_LV_KEY) || 'null');
+    if(!Array.isArray(o)) return emptyLevelRanks();
+    const out = emptyLevelRanks();
+    for(let i = 0; i < 6 && i < o.length; i++){
+      if(Array.isArray(o[i])) out[i] = o[i];
+    }
+    return out;
+  }catch(e){ return emptyLevelRanks(); }
+}
+function saveLevelRanks(o){
+  try { localStorage.setItem(RANK_LV_KEY, JSON.stringify(o)); }catch(e){}
 }
 
 function currentName(){
@@ -1076,9 +1104,33 @@ function rankRowHTML(r, i, hl){
 
 // 记录一次通关：补上第六关用时；本机留底 + 异步写远程
 let lastRunInfo = null;
+let lastLevelInfo = null;    // 最近一次单关记录（区域结算面板显示用）
+let runLevelRecs = {};       // 本局每关的记录（结局面板显示各关排名用）
+
+// 记录单关通关：本机关卡分榜留底 + 异步写远程
+function recordLevelRun(n){
+  const rec = {
+    name: currentName(),
+    time: Math.round(Timer.regionTimes[n-1] || 0),
+    diff: Difficulty.mode,
+    level: n,
+    date: Date.now(),
+  };
+  const local = loadLevelRanks();
+  const arr = local[n-1];
+  arr.push(rec);
+  arr.sort((a, b) => a.time - b.time);
+  local[n-1] = arr.slice(0, 30);
+  saveLevelRanks(local);
+  lastLevelInfo = { level: n, rec };
+  runLevelRecs[n] = rec;
+  uploadLevelRank(n, rec);         // 配了 token 才真正写远程（异步）
+  return lastLevelInfo;
+}
 
 function recordRun(endingKind){
   Timer.regionTimes[5] = Math.max(0, performance.now() - Timer.regionStart);
+  recordLevelRun(6);               // 第六关没有结算画面，在结局时补记本关排行
   const total = Math.max(0, performance.now() - Timer.started);
   const rec = {
     name: currentName(),
@@ -1097,36 +1149,76 @@ function recordRun(endingKind){
   return lastRunInfo;
 }
 
-// 主菜单的排行榜面板：先出本机，再异步换成全球
-function openRankPanel(){
+// 主菜单的排行榜面板：总榜 + 每关分榜；先出本机，再异步换成全球
+let rankScope = 'all';    // 'all' 总榜 / '1'~'6' 单关分榜
+
+function renderRankPanel(){
   const el = $('rank-list');
-  const render = () => {
-    const list = displayRankList();
-    el.innerHTML = '';
-    if(!list.length){ el.textContent = '暂无通关记录 —— 去打通一遍吧'; }
-    else list.slice(0, 10).forEach((r, i) => el.appendChild(rankRowHTML(r, i, false)));
-  };
-  render();
+  const scope = rankScope;
+  const list = scope === 'all' ? displayRankList() : displayLevelList(Number(scope));
+  el.innerHTML = '';
+  if(!list.length){
+    el.textContent = scope === 'all' ? '暂无通关记录 —— 去打通一遍吧' : '本关暂无记录 —— 去打通一遍吧';
+    return;
+  }
+  list.slice(0, 10).forEach((r, i) => el.appendChild(rankRowHTML(r, i, false)));
+}
+
+function openRankPanel(){
+  renderRankPanel();
+  const el = $('rank-list');
   el.innerHTML = '<div class="dim" style="font-size:12px;margin-bottom:6px;">正在同步全球排行…</div>' + el.innerHTML;
-  syncRemoteRank(render);
+  syncRemoteRank(renderRankPanel);
   show('rank');
 }
 
-// 结局面板：总用时、每关用时、本次排名
+// 排行榜页签：总榜 / 区域一 ~ 区域六
+function buildRankTabs(){
+  const tabs = $('rank-tabs');
+  const items = [['all', '总 榜']];
+  for(let i = 1; i <= 6; i++) items.push([String(i), '区域' + REGION_CN[i-1]]);
+  items.forEach(([key, label]) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'rank-tab' + (key === rankScope ? ' on' : '');
+    b.textContent = label;
+    b.onclick = () => {
+      if(rankScope === key) return;
+      rankScope = key;
+      tabs.querySelectorAll('.rank-tab').forEach(x => x.classList.toggle('on', x === b));
+      renderRankPanel();
+    };
+    tabs.appendChild(b);
+  });
+}
+
+// 结局面板：总用时、每关用时与排名、本次排名
 function renderEndingTime(run){
+  refreshEndingRank(run);
+}
+
+// 每关用时行 + 各关排名（远程数据回来后刷新会更准）
+function renderEndingLevels(){
   const lv = $('ending-levels');
   lv.innerHTML = '';
   Timer.regionTimes.forEach((ms, i) => {
     const d = document.createElement('div');
-    d.textContent = '区域' + (REGION_CN[i] || (i + 1)) + '　' + fmtTime(ms);
+    let line = '区域' + (REGION_CN[i] || (i + 1)) + '　' + fmtTime(ms);
+    const rec = runLevelRecs[i + 1];
+    if(rec){
+      const list = displayLevelList(i + 1);
+      const idx = list.findIndex(r => r.time === rec.time && r.date === rec.date);
+      if(idx >= 0) line += '　·　第 ' + (idx + 1) + ' 名';
+    }
+    d.textContent = line;
     lv.appendChild(d);
   });
-  refreshEndingRank(run);
 }
 
 // 刷新结局页的排名区（远程同步完成后也会再调一次）
 function refreshEndingRank(run){
   if(!run || !run.rec) return;
+  renderEndingLevels();
   const list = displayRankList();
   const isMe = r => r.time === run.rec.time && r.date === run.rec.date;
   const idx = list.findIndex(isMe);
@@ -1145,6 +1237,31 @@ function refreshEndingRank(run){
   }
 }
 
+// 区域结算面板：本关排名（先本机，远程回来后再刷新）
+function renderClearRank(){
+  if(!lastLevelInfo) return;
+  const n = lastLevelInfo.level, rec = lastLevelInfo.rec;
+  const list = displayLevelList(n);
+  const idx = list.findIndex(r => r.time === rec.time && r.date === rec.date);
+  $('clear-rank-title').textContent = '本关排行：第 ' + (idx >= 0 ? (idx + 1) : '—') + ' 名' +
+    (remoteRank !== null ? '（全球）' : '（本机）');
+  const el = $('clear-rank');
+  el.innerHTML = '';
+  let shown = false;
+  list.slice(0, 5).forEach((r, i) => {
+    const me = r.time === rec.time && r.date === rec.date;
+    if(me) shown = true;
+    el.appendChild(rankRowHTML(r, i, me));
+  });
+  if(!shown) el.appendChild(rankRowHTML(rec, idx >= 0 ? idx : 0, true));
+}
+
+function refreshClearRank(){
+  if(!lastLevelInfo) return;
+  renderClearRank();
+  if(remoteRank === null) syncRemoteRank(renderClearRank);
+}
+
 /* ---- 全球排行后端：仓库里的 rank.json（读走 raw 公开链接，写走 Contents API） ---- */
 const RANK_RAW = 'https://raw.githubusercontent.com/lilililililililier/bu-gan-zha-yan/main/rank.json';
 const RANK_API = 'https://api.github.com/repos/lilililililililier/bu-gan-zha-yan/contents/rank.json';
@@ -1152,7 +1269,7 @@ const RANK_API = 'https://api.github.com/repos/lilililililililier/bu-gan-zha-yan
 // 保持占位符 = 纯本机排行；填上真 token 后，写端也走远程（读取始终公开，无需 token）。
 const RANK_TOKEN = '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';
 
-let remoteRank = null;   // 已拉到的远程排行（null = 还没拉到/拉取失败）
+let remoteRank = null;   // 已拉到的远程排行（null = 还没拉到/拉取失败），格式 { all:[], levels:[[…]×6] }
 
 function hasRankToken(){ return !!RANK_TOKEN && RANK_TOKEN.indexOf('PASTE') !== 0; }
 
@@ -1168,25 +1285,51 @@ function b64Decode(b64){
   return new TextDecoder().decode(bytes);
 }
 
-// 展示用排行：远程优先；远程还没拉到或为空时回退本机
+// 兼容旧格式：远端还是数组时视为总榜，单关分榜为空
+function normalizeRankData(x){
+  const levels = emptyLevelRanks();
+  if(Array.isArray(x)) return { all: x, levels };
+  if(x && typeof x === 'object'){
+    const all = Array.isArray(x.all) ? x.all : [];
+    if(Array.isArray(x.levels)){
+      for(let i = 0; i < 6 && i < x.levels.length; i++){
+        if(Array.isArray(x.levels[i])) levels[i] = x.levels[i];
+      }
+    }
+    return { all, levels };
+  }
+  return { all: [], levels };
+}
+
+// 展示用总排行：远程优先；远程还没拉到或为空时回退本机
 function displayRankList(){
   const local = loadRankList();
   if(remoteRank === null) return local;
-  if(remoteRank.length === 0) return local;
-  return remoteRank;
+  if(remoteRank.all.length === 0) return local;
+  return remoteRank.all;
+}
+
+// 展示用单关排行（n = 1~6），远程分榜为空时回退本机
+function displayLevelList(n){
+  const local = loadLevelRanks()[n-1];
+  if(remoteRank === null) return local;
+  const r = remoteRank.levels[n-1];
+  if(!r || r.length === 0) return local;
+  return r;
 }
 
 function syncRemoteRank(cb){
   fetch(RANK_RAW + '?t=' + Date.now(), { cache: 'no-store' })
     .then(r => { if(!r.ok) throw new Error('http'); return r.json(); })
     .then(list => {
-      remoteRank = Array.isArray(list) ? list : [];
+      remoteRank = normalizeRankData(list);
       if(cb) cb();
     })
     .catch(() => { if(cb) cb(); });
 }
 
-async function uploadRank(rec){
+// 通用的「读-改-写」：mutate 修改远端数据，after 在写入成功后回调
+async function uploadRankData(mutate, after){
   if(!hasRankToken()) return;
   const headers = {
     'Accept': 'application/vnd.github+json',
@@ -1197,26 +1340,39 @@ async function uploadRank(rec){
   const tryPut = async () => {
     const meta = await fetch(RANK_API + '?t=' + Date.now()).then(r => r.json());
     if(!meta || !meta.sha) return 'fail';
-    let list;
-    try { list = JSON.parse(b64Decode(meta.content.replace(/\s/g, ''))); }
-    catch(e){ list = []; }
-    if(!Array.isArray(list)) list = [];
-    list.push(rec);
-    list.sort((a, b) => a.time - b.time);
-    list = list.slice(0, 50);
+    let data;
+    try { data = normalizeRankData(JSON.parse(b64Decode(meta.content.replace(/\s/g, '')))); }
+    catch(e){ data = { all: [], levels: emptyLevelRanks() }; }
+    mutate(data);
     const res = await fetch(RANK_API, {
       method: 'PUT',
       headers,
-      body: JSON.stringify({ message: '更新通关排行榜', content: b64Encode(JSON.stringify(list)), sha: meta.sha }),
+      body: JSON.stringify({ message: '更新排行榜', content: b64Encode(JSON.stringify(data)), sha: meta.sha }),
     });
-    if(res.ok){ remoteRank = list; return 'ok'; }
+    if(res.ok){ remoteRank = data; if(after) after(); return 'ok'; }
     return res.status === 409 ? 'retry' : 'fail';
   };
   try {
     let r = await tryPut();
     if(r === 'retry') await tryPut();
   } catch(e){ /* 网络失败静默：本机榜还在 */ }
-  if(State.mode === 'END' && lastRunInfo) refreshEndingRank(lastRunInfo);
+}
+
+function uploadRank(rec){
+  uploadRankData(d => {
+    d.all.push(rec);
+    d.all.sort((a, b) => a.time - b.time);
+    d.all = d.all.slice(0, 50);
+  }, () => { if(State.mode === 'END' && lastRunInfo) refreshEndingRank(lastRunInfo); });
+}
+
+function uploadLevelRank(n, rec){
+  uploadRankData(d => {
+    const arr = d.levels[n-1];
+    arr.push(rec);
+    arr.sort((a, b) => a.time - b.time);
+    d.levels[n-1] = arr.slice(0, 30);
+  }, () => { if(State.mode === 'CLEAR' && lastLevelInfo) renderClearRank(); });
 }
 
 /* ============================ 拼贴纹理 ============================ */
@@ -6363,6 +6519,7 @@ function startGame(){
   Timer.started = performance.now();      // 计时从点「开始游戏」算起
   Timer.regionStart = Timer.started;
   Timer.regionTimes = [];
+  syncRemoteRank();                // 开局刷新一次全球排行
   loadRegion(1);
   State.mode='INTRO'; State.introPhase=0; State.introTimer=0; State.introSkip=false;
   hideAll(); updateHUD();
@@ -6390,6 +6547,7 @@ function regionClear(n){
   State.mode='CLEAR';
   Timer.regionTimes[n-1] = performance.now() - Timer.regionStart;   // 记录本关用时
   $('clear-time').textContent = fmtTime(Timer.regionTimes[n-1]);
+  recordLevelRun(n);               // 本关时间写入排行榜（本机留底 + 异步写远程）
   const titles = {
     1:'区域一 · 前厅 —— 已通过', 2:'区域二 · 档案室 —— 已通过',
     3:'区域三 · 回廊 —— 已通过', 4:'区域四 · 实验室 —— 已通过',
@@ -6440,6 +6598,7 @@ function regionClear(n){
     $('clear-body').innerHTML = '区域已通过。';
     next.style.display = 'none';
   }
+  refreshClearRank();
   show('clear');
 }
 
@@ -6601,6 +6760,8 @@ document.querySelectorAll('.diff-btn').forEach(b => {
 try { if(localStorage.getItem(NAME_KEY)) $('player-name').value = localStorage.getItem(NAME_KEY); } catch(e){}
 $('player-name').oninput = ()=>{ try{ localStorage.setItem(NAME_KEY, $('player-name').value); }catch(e){} };
 // 排行榜
+buildRankTabs();
+syncRemoteRank();                  // 启动时先拉一次全球排行
 $('btn-rank').onclick = openRankPanel;
 $('btn-rank-back').onclick = ()=>{ hideAll(); show('menu'); };
 $('btn-howto-back').onclick = ()=>{ show('menu'); };
