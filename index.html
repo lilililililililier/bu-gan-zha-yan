@@ -2,11 +2,17 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="refresh" content="0; url=收容所逃生-全球排名模式上线.html">
-<script>location.replace('收容所逃生-全球排名模式上线.html');</script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>收容所逃生 · 跳转中</title>
+<script>
+(function(){
+  // 触屏设备进手机版，键鼠设备进电脑版
+  const touch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+  location.replace(touch ? '收容所逃生-手机版.html' : '收容所逃生-全球排名模式上线.html');
+})();
+</script>
 </head>
 <body>
-<p>正在进入《收容所逃生》……如果页面没有自动跳转，<a href="收容所逃生-全球排名模式上线.html">点这里</a>。</p>
+<p>正在进入《收容所逃生》……如果页面没有自动跳转：<a href="收容所逃生-全球排名模式上线.html">电脑版</a> · <a href="收容所逃生-手机版.html">手机版</a></p>
 </body>
 </html>
