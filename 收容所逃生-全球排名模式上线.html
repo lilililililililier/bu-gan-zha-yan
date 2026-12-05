@@ -278,6 +278,15 @@
     </div>
   </div>
 
+  <!-- 新手引导（困难模式不显示 · 普通模式仅第一关 · 简单模式每关） -->
+  <div id="guide" class="overlay">
+    <div class="panel">
+      <h2 style="letter-spacing:.3em;margin-bottom:12px;color:var(--glow);">新 手 指 引</h2>
+      <div id="guide-body" style="font-size:14.5px;line-height:2.3;letter-spacing:.08em;text-align:left;"></div>
+      <div class="dim" style="margin-top:12px;font-size:12px;letter-spacing:.1em;">跟着金色箭头走 · 点击任意处继续</div>
+    </div>
+  </div>
+
   <!-- 结局（三个分支共用这一块面板，只换文字与配色） -->
   <div id="ending" class="overlay">
     <div class="panel">
@@ -3242,6 +3251,7 @@ function updateIntro(dt){
     S173.idleT = 2600;              // 给它 2.6 秒"静止期"，让玩家有时间转身
     State.mode = 'PLAY';
     toast('鼠标转向它 —— 不 要 移 开 视 线', 2800);
+    maybeShowGuide();
     return;
   }
   if(st.blink && !Player.blinking){
@@ -3263,6 +3273,136 @@ function updateIntro(dt){
     State.introPhase++;
     State.introTimer = 0;
   }
+}
+
+/* ============================ 新手指引 ============================ */
+// 规则：困难模式全程不指引；普通模式只在第一关；简单模式每关都指引
+function guideEnabled(){
+  if(Difficulty.mode === 'hard') return false;
+  if(Difficulty.mode === 'easy') return true;
+  return region === 1;
+}
+
+// 本关主线目标物（当前"下一步该去的地方"）
+function guideTarget(){
+  const it = id => interactables.find(i => i.id === id);
+  if(region === 1) return Player.keycard ? it('door') : it('painting');
+  if(region === 2){
+    if(puzzleDone) return it('exit2');
+    return interactables.find(i => i.kind === 'book' && i.num === bookNext && !i.pulled);
+  }
+  if(region === 3){
+    if(lampsDone) return it('exit3');
+    return interactables.find(i => i.kind === 'switch' && i.order === lampNext);
+  }
+  if(region === 4){
+    const st = interactables.find(i => i.kind === 'station' && !valveKnown[i.idx]);
+    if(st) return st;
+    const v = interactables.find(i => i.kind === 'valve' && valveSet[i.idx] !== valveTarget[i.idx]);
+    if(v) return v;
+    if(!valveDone) return it('master');
+    return it('exit4');
+  }
+  if(region === 5){
+    if(!breakerDone.every(Boolean)) return interactables.find(i => i.kind === 'breaker' && !breakerDone[i.idx]);
+    if(S682.state !== 'trapped') return it('release');
+    return it('exit5');
+  }
+  if(region === 6){
+    if(Memory.stage < 4) return interactables.find(i => i.kind === 'memory' && i.idx === Memory.stage + 1);
+    return it('exit6');
+  }
+  return null;
+}
+
+// 目标的一句话说明（新手看得懂"该做什么"）
+function guideTargetText(t){
+  if(!t) return '';
+  if(region === 1 && t.id === 'painting') return '拼贴画 —— 门卡藏在画框后面';
+  if(region === 1 && t.id === 'door') return '闸门 —— 用门卡开门出去';
+  if(t.kind === 'book') return '编号 0' + t.num + ' 的书脊 —— 按编号从小到大抽';
+  if(region === 2 && t.id === 'exit2') return '安全门 —— 书架机关已解开';
+  if(t.kind === 'switch') return '应急灯 · 第 ' + t.order + ' 盏 —— 按 壹→贰→叁 顺序合闸';
+  if(region === 3 && t.id === 'exit3') return '应急闸门 —— 三段电路已通';
+  if(t.kind === 'station') return VALVE_NAMES[t.idx] + '色滴定管 —— 走近读出液面格数';
+  if(t.kind === 'valve') return VALVE_NAMES[t.idx] + '色配比阀 —— 拧到刚读到的格数';
+  if(t.id === 'master') return '总阀 —— 三色配比全对后再拉';
+  if(region === 4 && t.id === 'exit4') return '气闸 —— 腐蚀液已导流，可以走了';
+  if(t.kind === 'breaker') return '断电器 · ' + '一二三'[t.idx] + ' —— 三个全部切断';
+  if(t.id === 'release') return '释放闸 —— 先把 682 引进腐蚀液池泡住';
+  if(region === 5 && t.id === 'exit5') return '升降梯 —— 趁它被压住的十八秒';
+  if(t.kind === 'memory') return '第 ' + t.idx + ' 段记忆 —— 按序触碰记忆碑';
+  if(region === 6 && t.id === 'exit6') return '逃生闸门 —— 四段记忆都已归位';
+  return t.label || '';
+}
+
+// 弹出新手引导面板（游戏暂停，点击任意处继续）
+function maybeShowGuide(){
+  if(!guideEnabled()) return;
+  const t = guideTarget();
+  $('guide-body').innerHTML =
+    '操作　<span class="typing">W A S D</span> 移动 · <span class="typing">鼠标</span> 转视线 · 靠近发光物品按 <span class="typing">E</span> 互动<br>' +
+    '<span class="typing">F</span> 主动眨眼 · <span class="typing">Q</span> 闪光灯 · <span class="typing">Shift</span> 奔跑 · <span class="typing">Esc</span> 暂停<br><br>' +
+    '本关目标　<span class="typing">' + guideTargetText(t) + '</span><br>' +
+    '金色箭头会一直指向目标；走到它旁边，它就会停在你身上。';
+  State.mode = 'GUIDE';
+  show('guide');
+}
+
+// 世界层：目标物上方的金色光环 + 浮动箭头（目标在屏幕内时）
+function drawGuideWorld(){
+  if(State.mode !== 'PLAY' && State.mode !== 'GUIDE') return;
+  if(!guideEnabled()) return;
+  const t = guideTarget();
+  if(!t) return;
+  if(t.x < State.camX - 70 || t.x > State.camX + W + 70 || t.y < State.camY - 70 || t.y > State.camY + H + 70) return;
+  const now = performance.now();
+  const bob = Math.sin(now/300)*5;
+  const pulse = 0.5 + 0.5*Math.sin(now/220);
+  ctx.save();
+  ctx.globalAlpha = 0.45 + 0.55*pulse;
+  ctx.strokeStyle = '#f2c14e';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(t.x, t.y, t.r + 10 + pulse*7, 0, TAU);
+  ctx.stroke();
+  const ay = t.y - t.r - 28 + bob;
+  ctx.fillStyle = '#f2c14e';
+  ctx.beginPath();
+  ctx.moveTo(t.x, ay + 12);
+  ctx.lineTo(t.x - 10, ay - 2);
+  ctx.lineTo(t.x + 10, ay - 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+// 屏幕层：目标在屏幕外时，屏幕边缘的方向箭头
+function drawGuideEdge(){
+  if(State.mode !== 'PLAY' && State.mode !== 'GUIDE') return;
+  if(!guideEnabled()) return;
+  const t = guideTarget();
+  if(!t) return;
+  if(t.x > State.camX - 70 && t.x < State.camX + W + 70 && t.y > State.camY - 70 && t.y < State.camY + H + 70) return;
+  const a = Math.atan2(t.y - Player.y, t.x - Player.x);
+  const vx = Math.cos(a), vy = Math.sin(a);
+  const halfW = W/2 - 48, halfH = H/2 - 48;
+  const tt = Math.min(Math.abs(vx) > 0.0001 ? halfW/Math.abs(vx) : 1e9,
+                     Math.abs(vy) > 0.0001 ? halfH/Math.abs(vy) : 1e9);
+  const ex = W/2 + vx*tt, ey = H/2 + vy*tt;
+  const pulse = 0.6 + 0.4*Math.sin(performance.now()/220);
+  ctx.save();
+  ctx.translate(ex, ey);
+  ctx.rotate(a);
+  ctx.globalAlpha = pulse;
+  ctx.fillStyle = '#f2c14e';
+  ctx.beginPath();
+  ctx.moveTo(16, 0);
+  ctx.lineTo(-9, -11);
+  ctx.lineTo(-9, 11);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 }
 
 /* ============================ 互动 ============================ */
@@ -3744,6 +3884,9 @@ function updateHUD(){
   // 记忆进度只在区域六显示
   $('hud-mem-row').style.display = (region === 6) ? 'inline' : 'none';
   $('hud-mem').textContent = Memory.stage;
+  // 新手指引启用时，底部提示条前加「目标」动态文案
+  const gt = guideEnabled() ? guideTarget() : null;
+  $('hud-bottom').textContent = gt ? ('目标：' + guideTargetText(gt) + '　·　' + REGIONS[region].hudHint) : REGIONS[region].hudHint;
 }
 
 /* ============================ 渲染 ============================ */
@@ -3769,6 +3912,7 @@ function render(){
   drawWalls();
   drawDoors();
   drawInteractables();
+  drawGuideWorld();
   drawS173();
   drawS096();
   drawS106();
@@ -3803,6 +3947,9 @@ function render(){
 
   // 交互提示（盖在黑暗层上，永远可见）
   drawInteractPrompt();
+
+  // 新手指引：目标在屏幕外时，屏幕边缘的方向箭头
+  drawGuideEdge();
 
   // 配比错误时倒喷上来的腐蚀液
   drawSpray();
@@ -6140,6 +6287,7 @@ function updateTrans(dt){
     if(State.transPhase + 1 >= lines.length){
       State.mode = 'PLAY';
       toast('区域' + (REGION_CN[State.transTarget - 1] || State.transTarget) + ' · ' + REGIONS[State.transTarget].title, 2600);
+      maybeShowGuide();
     } else {
       State.transPhase++;
       State.transTimer = 0;
@@ -6537,6 +6685,7 @@ function restartArea(){
   State.mode='PLAY';
   hideAll(); updateHUD();
   toast('区域已重开', 1500);
+  maybeShowGuide();
 }
 
 // 区域中文名（结局面板与过渡文字用）
@@ -6774,6 +6923,7 @@ $('btn-quit').onclick = ()=>{ State.mode='MENU'; hideAll(); show('menu'); };
 $('btn-retry').onclick = restartArea;
 $('btn-death-quit').onclick = ()=>{ State.mode='MENU'; hideAll(); show('menu'); };
 $('btn-clear-menu').onclick = ()=>{ State.mode='MENU'; hideAll(); show('menu'); };
+$('guide').onclick = ()=>{ if(State.mode==='GUIDE'){ hideAll(); State.mode='PLAY'; } };
 $('btn-ending-again').onclick = ()=>{ startGame(); };
 $('btn-ending-menu').onclick = ()=>{ State.mode='MENU'; hideAll(); show('menu'); };$('read-close').onclick = ()=>{ $('read-panel').classList.remove('show'); State.mode=State.prevMode; };
 
@@ -6815,6 +6965,8 @@ window.addEventListener('keydown', e=>{
     if(k==='escape' || k==='p'){ State.mode='PLAY'; hideAll(); }
   } else if(State.mode==='READ'){
     if(k==='escape' || k==='e' || e.key===' '){ $('read-panel').classList.remove('show'); State.mode=State.prevMode; }
+  } else if(State.mode==='GUIDE'){
+    hideAll(); State.mode='PLAY';      // 新手指引：任意键继续
   } else if(State.mode==='TRANS'){
     if(k==='e' || k===' ' || k==='enter' || k==='escape'){ State.transTimer = 999999; }
   } else if(State.mode==='INTRO'){
