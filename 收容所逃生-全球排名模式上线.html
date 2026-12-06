@@ -256,7 +256,8 @@
   <!-- 死亡 -->
   <div id="death" class="overlay">
     <div class="panel">
-      <h2 style="letter-spacing:.3em;color:#e07a5f;margin-bottom:14px;">你的收容程序已重置</h2>
+      <h2 style="letter-spacing:.3em;color:#e07a5f;margin-bottom:8px;">你的收容程序已重置</h2>
+      <div style="font-size:12.5px;letter-spacing:.35em;color:#8a8275;margin-bottom:20px;">—— 生 命 体 征 已 消 失 ——</div>
       <button class="menu-btn" id="btn-retry">重 试</button>
       <button class="menu-btn" id="btn-death-quit">返 回 主 菜 单</button>
     </div>
@@ -1520,13 +1521,13 @@ const REGIONS = {
     ],
     obstacles: [
       // 书架（挡路 + 挡视线，但 096 狂暴时会直接穿过）
-      {x:680,y:160,w:70,h:520, kind:'shelf'},
-      {x:980,y:160,w:70,h:320, kind:'shelf'},
-      {x:980,y:700,w:70,h:400, kind:'shelf'},
-      {x:1280,y:160,w:70,h:560, kind:'shelf'},
-      {x:1280,y:900,w:70,h:300, kind:'shelf'},
-      {x:1560,y:420,w:70,h:520, kind:'shelf'},
-      {x:600,y:1050,w:560,h:70, kind:'shelf'},
+      {x:680,y:160,w:70,h:520, kind:'shelf', blocksLOS:true},
+      {x:980,y:160,w:70,h:320, kind:'shelf', blocksLOS:true},
+      {x:980,y:700,w:70,h:400, kind:'shelf', blocksLOS:true},
+      {x:1280,y:160,w:70,h:560, kind:'shelf', blocksLOS:true},
+      {x:1280,y:900,w:70,h:300, kind:'shelf', blocksLOS:true},
+      {x:1560,y:420,w:70,h:520, kind:'shelf', blocksLOS:true},
+      {x:600,y:1050,w:560,h:70, kind:'shelf', blocksLOS:true},
     ],
     interactables: [
       {x:200, y:1180, r:42, id:'note2', kind:'note', label:'墙上的便签'},
@@ -1725,20 +1726,20 @@ const REGIONS = {
     ],
     obstacles: [
       // 第一段：两根断柱，用来切断 173 的视线
-      {x:300,y:180,w:130,h:130, kind:'box'},
-      {x:480,y:430,w:120,h:120, kind:'box'},
+      {x:300,y:180,w:130,h:130, kind:'box', blocksLOS:true},
+      {x:480,y:430,w:120,h:120, kind:'box', blocksLOS:true},
       {x:180,y:430,w:110,h:80, kind:'desk'},
       // 第二段：两段歪掉的档案架
-      {x:250,y:820,w:70,h:340, kind:'shelf'},
-      {x:520,y:1000,w:70,h:280, kind:'shelf'},
+      {x:250,y:820,w:70,h:340, kind:'shelf', blocksLOS:true},
+      {x:520,y:1000,w:70,h:280, kind:'shelf', blocksLOS:true},
       {x:150,y:1180,w:60,h:60, kind:'box'},
       // 第三段：烧坏的操作台与箱体
       {x:1000,y:1180,w:180,h:90, kind:'console'},
       {x:860,y:860,w:70,h:70, kind:'box'},
       {x:1350,y:960,w:60,h:60, kind:'box'},
       // 第四段：两根承重柱（闸板落点在它们中间）
-      {x:880,y:120,w:120,h:120, kind:'box'},
-      {x:1250,y:420,w:120,h:120, kind:'box'},
+      {x:880,y:120,w:120,h:120, kind:'box', blocksLOS:true},
+      {x:1250,y:420,w:120,h:120, kind:'box', blocksLOS:true},
       {x:1360,y:120,w:60,h:60, kind:'box'},
       // 闸门厅：几块歪倒的展台
       {x:1560,y:300,w:90,h:90, kind:'console'},
@@ -1788,6 +1789,7 @@ const REGIONS = {
 let walls = [];
 let obstacles = [];
 let solids = [];
+let losSolids = [];       // 挡视线的物体（墙/门 + 显式标记 blocksLOS 的高物；矮家具不挡视线）
 let dynamicSolids = [];   // 观察室门这类被开关改变的阻挡
 let doors = [];           // 区域三那种会自动开合的闸门
 let interactables = [];
@@ -1802,7 +1804,9 @@ const takenFrags = new Set();
 // 重新汇总碰撞体。096 狂暴时会穿过书架，所以它用另一套"只认墙"的列表。
 function rebuildSolids(){
   const doorSolids = doors.filter(d => !d.open).map(d => d.rect);
-  solids = walls.concat(doorSolids, dynamicSolids, obstacles.filter(o => !o.noCollide));
+  const base = walls.concat(doorSolids, dynamicSolids);
+  solids = base.concat(obstacles.filter(o => !o.noCollide));                    // 碰撞：墙 + 门 + 全部有碰撞的障碍物
+  losSolids = base.concat(obstacles.filter(o => !o.noCollide && o.blocksLOS));  // 视线：只有墙/门 + 显式标记挡视线的高物（书架/承重柱）
 }
 
 // 使魔状小生物（纯装饰）
@@ -2621,7 +2625,7 @@ function segHitsRect(x1,y1,x2,y2,r){
   return false;
 }
 function hasLOS(x1,y1,x2,y2){
-  for(const s of solids){ if(segHitsRect(x1,y1,x2,y2,s)) return false; }
+  for(const s of losSolids){ if(segHitsRect(x1,y1,x2,y2,s)) return false; }
   return true;
 }
 // 玩家当前是否正注视着 173

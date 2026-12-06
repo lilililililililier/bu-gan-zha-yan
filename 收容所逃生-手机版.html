@@ -2,6 +2,10 @@
 <html lang="zh-CN"><head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<!-- 安卓微信 / QQ 浏览器（X5 内核）认这两个 meta，会直接请求横屏；
+     iOS 微信不认（WKWebView 没有强制旋转的接口），用游戏里的「强制横屏」兜底 -->
+<meta name="x5-orientation" content="landscape">
+<meta name="screen-orientation" content="landscape">
 <title>收容所逃生 · 手机版</title>
 <style>
   /* ==================== 全局与画布 ==================== */
@@ -163,15 +167,41 @@
   #ending.warm #ending-body{ color:#e8dcc2; }
 
   /* ==================== 手机版：竖屏提示 / 触摸操作 ==================== */
+  /* 提示层不再放在 16:9 的 #stage 里：竖屏时 #stage 只剩中间一条，
+     提示会被压成窄带，看起来就像"没检测到竖屏"。这里改成整屏覆盖。 */
   #rotate{
-    position:absolute; inset:0; z-index:60; display:none;
+    position:fixed; inset:0; z-index:9999; display:none;
     align-items:center; justify-content:center; flex-direction:column;
-    background:#0a0a0a; text-align:center;
+    background:#0a0a0a; text-align:center; touch-action:none;
+    padding:20px;
+    padding:calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom)) 20px;
   }
   #rotate.show{ display:flex; }
-  #rotate .icon{ font-size:56px; color:var(--glow); letter-spacing:.1em; animation:rotpulse 2s ease-in-out infinite; }
+  #rotate .icon{ font-size:clamp(42px,10vmin,64px); color:var(--glow); letter-spacing:.1em; animation:rotpulse 2s ease-in-out infinite; }
   @keyframes rotpulse{ 0%,100%{ opacity:.5; } 50%{ opacity:1; } }
-  #rotate .txt{ margin-top:26px; font-size:18px; letter-spacing:.35em; color:var(--ink); }
+  #rotate .txt{ margin-top:22px; font-size:clamp(15px,4.4vmin,20px); letter-spacing:.32em; color:var(--ink); max-width:86vw; line-height:1.9; }
+  #rotate .tip{ margin-top:14px; font-size:12px; letter-spacing:.14em; color:var(--paper); opacity:.55; }
+  #btn-force{
+    margin-top:20px; padding:11px 18px; max-width:82vw;
+    background:linear-gradient(180deg,#241a12,#140f0a);
+    border:1px solid rgba(138,106,58,.7); color:var(--ink);
+    font-family:inherit; font-size:13.5px; letter-spacing:.12em; line-height:1.6;
+    cursor:pointer; border-radius:2px;
+  }
+  #btn-force:active{ border-color:var(--glow); color:#fff; }
+  #rotate .wxtip{ margin-top:12px; font-size:11.5px; letter-spacing:.1em; color:var(--paper); opacity:.5; }
+
+  /* 强制横屏：页面不跟着转时，把 16:9 舞台整体转 90°。
+     局部仍是 16:9，转完的包围盒 = 竖屏宽 × 横屏高，正好铺满竖屏。 */
+  html.force-landscape #stage{
+    position:fixed; top:50%; left:50%;
+    width:min(100vh, 177.78vw);
+    height:min(100vw, 56.25vh);
+    transform:translate(-50%,-50%) rotate(90deg);
+    transform-origin:50% 50%;
+  }
+  html.force-landscape body{ background:#000; }
+  html.force-landscape #rotate{ display:none !important; }
 
   #touch-ui{ position:absolute; inset:0; z-index:8; pointer-events:none; display:none; }
   #touch-ui.on{ display:block; }
@@ -237,12 +267,6 @@
 <div id="stage">
   <canvas id="game" width="1280" height="720"></canvas>
 
-  <!-- 手机版：竖屏提示 -->
-  <div id="rotate">
-    <div class="icon">◔ ◑ ◕</div>
-    <div class="txt">请 将 手 机 横 过 来 游 玩</div>
-  </div>
-
   <!-- 手机版：触摸操作层（游玩时显示） -->
   <div id="touch-ui">
     <div id="joy"><div id="joy-base"><div id="joy-stick"></div></div></div>
@@ -307,6 +331,7 @@
         </select>
       </div>
       <div class="setting-row"><label>镜头晃动</label><input type="checkbox" id="shake-on" checked=""></div>
+      <div class="setting-row"><label>强制横屏（微信里用）</label><input type="checkbox" id="force-fl"></div>
       <button class="menu-btn" id="btn-settings-back">返 回</button>
     </div>
   </div>
@@ -343,7 +368,8 @@
   <!-- 死亡 -->
   <div id="death" class="overlay">
     <div class="panel">
-      <h2 style="letter-spacing:.3em;color:#e07a5f;margin-bottom:14px;">你的收容程序已重置</h2>
+      <h2 style="letter-spacing:.3em;color:#e07a5f;margin-bottom:8px;">你的收容程序已重置</h2>
+      <div style="font-size:12.5px;letter-spacing:.35em;color:#8a8275;margin-bottom:20px;">—— 生 命 体 征 已 消 失 ——</div>
       <button class="menu-btn" id="btn-retry">重 试</button>
       <button class="menu-btn" id="btn-death-quit">返 回 主 菜 单</button>
     </div>
@@ -431,6 +457,15 @@
   <div id="blink-overlay" class=""></div>
   <!-- 眨眼幻觉层（理智 < 50） -->
   <canvas id="blink-fx" width="1280" height="720"></canvas>
+</div>
+
+<!-- 手机版：竖屏提示（整屏 fixed 覆盖，故意放在 #stage 外面，避免被 16:9 画框限制） -->
+<div id="rotate">
+  <div class="icon">◔ ◑ ◕</div>
+  <div class="txt">请 将 手 机 横 过 来 游 玩</div>
+  <div class="tip">横 屏 后 本 提 示 会 自 动 消 失</div>
+  <button id="btn-force" type="button">微信 / QQ 里不翻转？点这里强制横屏</button>
+  <div class="tip wxtip" id="wx-tip" style="display:none">也可以点右上角「…」→ 在浏览器打开</div>
 </div>
 
 <script>
@@ -1077,6 +1112,23 @@ const Audio = {
 };
 
 /* ============================ 输入 ============================ */
+/* ---- 手机版坐标换算 ----
+   普通情况直接按矩形比例换算；「强制横屏」时整个 #stage 被 rotate(90deg)，
+   getBoundingClientRect 拿到的是转完的包围盒（宽高互换），
+   所以要先绕中心反旋 90° 再换算，否则摇杆和点击位置会全错。 */
+function localPoint(clientX, clientY, el){
+  const r = (el || canvas).getBoundingClientRect();
+  if(!ForceLandscape.on()) return { x: clientX - r.left, y: clientY - r.top, w: r.width, h: r.height };
+  const gx = clientX - (r.left + r.width  / 2);
+  const gy = clientY - (r.top  + r.height / 2);
+  // rotate(90deg)：局部 = (gy, -gx)；局部宽 = 包围盒高，局部高 = 包围盒宽
+  return { x: gy + r.height / 2, y: -gx + r.width / 2, w: r.height, h: r.width };
+}
+function toCanvasXY(clientX, clientY){
+  const p = localPoint(clientX, clientY, canvas);
+  return { x: p.x * (W / p.w), y: p.y * (H / p.h) };
+}
+
 const Input = {
   keys:{}, mouse:{x:W/2, y:H/2}, _mouseSet:false,
   joy:{ on:false, tid:null, ox:0, oy:0, dx:0, dy:0 },   // 手机版：虚拟摇杆
@@ -1094,18 +1146,18 @@ const Input = {
     });
     window.addEventListener('keyup', e=>{ this.keys[e.key.toLowerCase()]=false; });
     canvas.addEventListener('mousemove', e=>{
-      const r=canvas.getBoundingClientRect();
-      this.mouse.x=(e.clientX-r.left)*(W/r.width);
-      this.mouse.y=(e.clientY-r.top)*(H/r.height);
+      const p = toCanvasXY(e.clientX, e.clientY);
+      this.mouse.x = p.x;
+      this.mouse.y = p.y;
       this._mouseSet=true;
     });
     // 点击可交互物 = 按一次 E（有些玩家习惯用鼠标点）
     canvas.addEventListener('click', e=>{
       if(State.mode === 'INTRO'){ State.introSkip = true; return; }
       if(State.mode !== 'PLAY') return;
-      const r = canvas.getBoundingClientRect();
-      const wx = (e.clientX - r.left)*(W/r.width) + State.camX;
-      const wy = (e.clientY - r.top)*(H/r.height) + State.camY;
+      const p = toCanvasXY(e.clientX, e.clientY);
+      const wx = p.x + State.camX;
+      const wy = p.y + State.camY;
       for(const it of interactables){
         if(it.done && it.kind!=='book') continue;
         if(dist2(wx, wy, it.x, it.y) <= it.r*it.r){ tryInteract(); return; }
@@ -1118,14 +1170,15 @@ const Input = {
     function joyStart(t){
       Input.joy.on = true;
       Input.joy.ox = t.clientX; Input.joy.oy = t.clientY;
-      const r = joyEl.getBoundingClientRect();
-      baseEl.style.left = (t.clientX - r.left) + 'px';
-      baseEl.style.top  = (t.clientY - r.top) + 'px';
+      const p = localPoint(t.clientX, t.clientY, joyEl);
+      baseEl.style.left = p.x + 'px';
+      baseEl.style.top  = p.y + 'px';
       joyEl.classList.add('active');
     }
     function joyMove(t){
       if(!Input.joy.on) return;
       let dx = t.clientX - Input.joy.ox, dy = t.clientY - Input.joy.oy;
+      if(ForceLandscape.on()){ const tx = dx; dx = dy; dy = -tx; }   // 反旋 90°，摇杆方向才不会歪
       const l = Math.hypot(dx, dy);
       if(l > JOY_R){ dx = dx/l*JOY_R; dy = dy/l*JOY_R; }
       Input.joy.dx = dx/JOY_R; Input.joy.dy = dy/JOY_R;
@@ -1160,10 +1213,8 @@ const Input = {
       if(tapTid !== null) return;
       const t = e.changedTouches[0];
       tapTid = t.identifier;
-      const r = canvas.getBoundingClientRect();
-      const sx = (t.clientX - r.left)*(W/r.width);
-      const sy = (t.clientY - r.top)*(H/r.height);
-      mobileTap(sx, sy);
+      const p = toCanvasXY(t.clientX, t.clientY);
+      mobileTap(p.x, p.y);
     }, { passive:false });
     canvas.addEventListener('touchend', e => {
       for(const t of e.changedTouches){ if(t.identifier === tapTid) tapTid = null; }
@@ -1703,13 +1754,13 @@ const REGIONS = {
     ],
     obstacles: [
       // 书架（挡路 + 挡视线，但 096 狂暴时会直接穿过）
-      {x:680,y:160,w:70,h:520, kind:'shelf'},
-      {x:980,y:160,w:70,h:320, kind:'shelf'},
-      {x:980,y:700,w:70,h:400, kind:'shelf'},
-      {x:1280,y:160,w:70,h:560, kind:'shelf'},
-      {x:1280,y:900,w:70,h:300, kind:'shelf'},
-      {x:1560,y:420,w:70,h:520, kind:'shelf'},
-      {x:600,y:1050,w:560,h:70, kind:'shelf'},
+      {x:680,y:160,w:70,h:520, kind:'shelf', blocksLOS:true},
+      {x:980,y:160,w:70,h:320, kind:'shelf', blocksLOS:true},
+      {x:980,y:700,w:70,h:400, kind:'shelf', blocksLOS:true},
+      {x:1280,y:160,w:70,h:560, kind:'shelf', blocksLOS:true},
+      {x:1280,y:900,w:70,h:300, kind:'shelf', blocksLOS:true},
+      {x:1560,y:420,w:70,h:520, kind:'shelf', blocksLOS:true},
+      {x:600,y:1050,w:560,h:70, kind:'shelf', blocksLOS:true},
     ],
     interactables: [
       {x:200, y:1180, r:42, id:'note2', kind:'note', label:'墙上的便签'},
@@ -1908,20 +1959,20 @@ const REGIONS = {
     ],
     obstacles: [
       // 第一段：两根断柱，用来切断 173 的视线
-      {x:300,y:180,w:130,h:130, kind:'box'},
-      {x:480,y:430,w:120,h:120, kind:'box'},
+      {x:300,y:180,w:130,h:130, kind:'box', blocksLOS:true},
+      {x:480,y:430,w:120,h:120, kind:'box', blocksLOS:true},
       {x:180,y:430,w:110,h:80, kind:'desk'},
       // 第二段：两段歪掉的档案架
-      {x:250,y:820,w:70,h:340, kind:'shelf'},
-      {x:520,y:1000,w:70,h:280, kind:'shelf'},
+      {x:250,y:820,w:70,h:340, kind:'shelf', blocksLOS:true},
+      {x:520,y:1000,w:70,h:280, kind:'shelf', blocksLOS:true},
       {x:150,y:1180,w:60,h:60, kind:'box'},
       // 第三段：烧坏的操作台与箱体
       {x:1000,y:1180,w:180,h:90, kind:'console'},
       {x:860,y:860,w:70,h:70, kind:'box'},
       {x:1350,y:960,w:60,h:60, kind:'box'},
       // 第四段：两根承重柱（闸板落点在它们中间）
-      {x:880,y:120,w:120,h:120, kind:'box'},
-      {x:1250,y:420,w:120,h:120, kind:'box'},
+      {x:880,y:120,w:120,h:120, kind:'box', blocksLOS:true},
+      {x:1250,y:420,w:120,h:120, kind:'box', blocksLOS:true},
       {x:1360,y:120,w:60,h:60, kind:'box'},
       // 闸门厅：几块歪倒的展台
       {x:1560,y:300,w:90,h:90, kind:'console'},
@@ -1971,6 +2022,7 @@ const REGIONS = {
 let walls = [];
 let obstacles = [];
 let solids = [];
+let losSolids = [];       // 挡视线的物体（墙/门 + 显式标记 blocksLOS 的高物；矮家具不挡视线）
 let dynamicSolids = [];   // 观察室门这类被开关改变的阻挡
 let doors = [];           // 区域三那种会自动开合的闸门
 let interactables = [];
@@ -1985,7 +2037,9 @@ const takenFrags = new Set();
 // 重新汇总碰撞体。096 狂暴时会穿过书架，所以它用另一套"只认墙"的列表。
 function rebuildSolids(){
   const doorSolids = doors.filter(d => !d.open).map(d => d.rect);
-  solids = walls.concat(doorSolids, dynamicSolids, obstacles.filter(o => !o.noCollide));
+  const base = walls.concat(doorSolids, dynamicSolids);
+  solids = base.concat(obstacles.filter(o => !o.noCollide));                    // 碰撞：墙 + 门 + 全部有碰撞的障碍物
+  losSolids = base.concat(obstacles.filter(o => !o.noCollide && o.blocksLOS));  // 视线：只有墙/门 + 显式标记挡视线的高物（书架/承重柱）
 }
 
 // 使魔状小生物（纯装饰）
@@ -2804,7 +2858,7 @@ function segHitsRect(x1,y1,x2,y2,r){
   return false;
 }
 function hasLOS(x1,y1,x2,y2){
-  for(const s of solids){ if(segHitsRect(x1,y1,x2,y2,s)) return false; }
+  for(const s of losSolids){ if(segHitsRect(x1,y1,x2,y2,s)) return false; }
   return true;
 }
 // 玩家当前是否正注视着 173
@@ -7211,13 +7265,122 @@ window.addEventListener('keydown', e=>{
   }
 });
 
-// 手机版：竖屏提示（横过来才能玩）
-function checkOrient(){
-  $('rotate').classList.toggle('show', window.innerWidth <= window.innerHeight);
-}
-window.addEventListener('resize', checkOrient);
-window.addEventListener('orientationchange', checkOrient);
-checkOrient();
+/* ---- 强制横屏 ----
+   微信 / QQ 的内置浏览器不一定跟着手机转（尤其 iOS 微信和聊天里的文件预览），
+   又没有任何接口能强制它转。兜底办法：不转页面，改转舞台——
+   把 16:9 的 #stage 整体 rotate(90deg)，玩家把手机横过来看到的就是正的。
+   不依赖 screen.orientation / orientationchange，任何 WebView 都能用。 */
+const ForceLandscape = (function(){
+  const root = document.documentElement;
+  const chk = $('force-fl');
+  let on = false;
+  function set(v){
+    on = !!v;
+    root.classList.toggle('force-landscape', on);
+    if(chk) chk.checked = on;
+    if(on) $('rotate').classList.remove('show');
+  }
+  return {
+    on(){ return on; },
+    set: set
+  };
+})();
+
+/* ---- 手机版：横竖屏检测 ----
+   旧写法只有 innerWidth / innerHeight 一行比较，而且提示层被塞在 16:9 的 #stage 里：
+   竖屏时 #stage 只有屏幕中间的一条，提示跟着被压成窄带；部分手机浏览器转屏时
+   innerWidth / innerHeight 还停留在旧值（orientationchange 早于 resize），
+   于是出现"竖屏看不到提示""横过来了提示还在"这类假故障。
+   现在改成：尺寸容差判断 + 多信号 + 转屏后延迟复检，提示层整屏覆盖。 */
+const RotateGuard = (function(){
+  const box = $('rotate');
+  let shown = null;            // null 表示还没判断过
+  const timers = [];
+
+  // 只对手机 / 平板生效：桌面上把窗口拉窄也不该被"请横屏"挡住
+  function isTouchDevice(){
+    try{
+      if(window.matchMedia &&
+         window.matchMedia('(pointer: coarse)').matches &&
+         window.matchMedia('(hover: none)').matches) return true;
+    }catch(e){}
+    return /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent || '');
+  }
+
+  function vw(){ return window.innerWidth  || document.documentElement.clientWidth  || 0; }
+  function vh(){ return window.innerHeight || document.documentElement.clientHeight || 0; }
+
+  // 屏幕方向：只在视口接近正方形（折叠屏 / 分屏 / 转屏过渡帧）时参考
+  function screenPortrait(){
+    try{
+      const o = window.screen && window.screen.orientation;
+      if(o && o.type) return o.type.indexOf('portrait') === 0;
+    }catch(e){}
+    if(typeof window.orientation === 'number') return Math.abs(window.orientation) % 180 !== 90;
+    return null;
+  }
+
+  function isPortrait(){
+    const w = vw(), h = vh();
+    if(!w || !h) return false;
+    if(Math.abs(w - h) <= Math.max(w, h) * 0.03){
+      const sp = screenPortrait();
+      if(sp !== null) return sp;
+    }
+    return h > w;
+  }
+
+  function apply(){
+    // 真的转成横屏了（浏览器自己转了）→ 退出强制横屏，回到正常布局
+    if(ForceLandscape.on() && !isPortrait()) ForceLandscape.set(false);
+    // 强制横屏时画面已经转好了，别再盖一层提示
+    const block = !ForceLandscape.on() && isTouchDevice() && isPortrait();
+    if(block === shown) return;
+    shown = block;
+    box.classList.toggle('show', block);
+    // 提示盖上来时如果正在游玩就顺手暂停：转屏那几秒不至于白白掉理智
+    if(block && typeof State !== 'undefined' && State.mode === 'PLAY'){
+      State.mode = 'PAUSED'; show('pause');
+    }
+  }
+
+  function recheck(){
+    timers.forEach(function(t){ clearTimeout(t); });
+    timers.length = 0;
+    // 转屏后浏览器更新尺寸有延迟：连续复检几次，防止一直用旧值
+    [0, 80, 200, 450, 900].forEach(function(ms){ timers.push(setTimeout(apply, ms)); });
+    apply();
+  }
+
+  return { apply: apply, recheck: recheck, isPortrait: isPortrait };
+})();
+
+window.addEventListener('resize', RotateGuard.recheck);
+window.addEventListener('orientationchange', RotateGuard.recheck);
+window.addEventListener('pageshow', RotateGuard.recheck);
+window.addEventListener('visibilitychange', function(){ if(!document.hidden) RotateGuard.recheck(); });
+if(window.visualViewport) window.visualViewport.addEventListener('resize', RotateGuard.recheck);
+try{
+  const mq = window.matchMedia && window.matchMedia('(orientation: portrait)');
+  if(mq){
+    if(mq.addEventListener) mq.addEventListener('change', RotateGuard.recheck);
+    else if(mq.addListener) mq.addListener(RotateGuard.recheck);
+  }
+}catch(e){}
+RotateGuard.recheck();
+
+// 强制横屏的两个入口：竖屏提示上的按钮 / 设置里的开关
+$('btn-force').addEventListener('click', function(e){
+  e.preventDefault();
+  ForceLandscape.set(true);
+  RotateGuard.recheck();
+});
+$('force-fl').addEventListener('change', function(){
+  ForceLandscape.set(this.checked);
+  RotateGuard.recheck();
+});
+// 微信里额外提示一句"改用系统浏览器打开"
+try{ if(/MicroMessenger/i.test(navigator.userAgent)) $('wx-tip').style.display = 'block'; }catch(e){}
 
 // 启动
 applySettings();
